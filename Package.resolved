@@ -1,0 +1,38 @@
+{
+  "originHash" : "3395f940e8b07986d7f8508f36e3a62c1339abf3f58e6c0f6d67ef43e514b19f",
+  "pins" : [
+    {
+      "identity" : "alt-tab-zen",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/thezensuite/alt-tab-zen.git",
+      "state" : {
+        "revision" : "9ecab47992a750da97ab78aad7a7acd95b06619d"
+      }
+    },
+    {
+      "identity" : "bar-zen",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/thezensuite/bar-zen.git",
+      "state" : {
+        "revision" : "e282b9c4d94de3fc66f283c6c047c8d8454f9d7f"
+      }
+    },
+    {
+      "identity" : "cmd-v-zen",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/thezensuite/cmd-v-zen.git",
+      "state" : {
+        "revision" : "e96bbfe115e5df2c890ed8d07e9d7d515886185a"
+      }
+    },
+    {
+      "identity" : "zen-kit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/thezensuite/zen-kit.git",
+      "state" : {
+        "revision" : "ecd4b0d5fe8db76eda55b4eb88c61ca8e301ee9b"
+      }
+    }
+  ],
+  "version" : 3
+}

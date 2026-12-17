@@ -1,0 +1,12 @@
+{
+  "product": "ZenSuite",
+  "module": "ZenSuiteModule",
+  "repository": "thezensuite/zen-suite",
+  "bundleID": "com.thezensuite.ZenSuite",
+  "primaryTab": "Overview",
+  "secondaryTab": "Menu Bar",
+  "symbol": "Mark.svg",
+  "minimumSystem": "14.0",
+  "capabilities": ["login", "accessibility"],
+  "shortcut": null
+}
