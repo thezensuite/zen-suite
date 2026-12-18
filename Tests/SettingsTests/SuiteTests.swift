@@ -189,10 +189,10 @@ final class SuiteTests: XCTestCase {
         let suite = try fixture([Probe()], saved: ["myApps": [Utility.switcher.id, Utility.clipboard.id]])
         let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("References")
-        let checkouts = dir.deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent(".build/checkouts")
-        for (utility, slug) in [(Utility.switcher, "alt-tab-zen"), (.bar, "bar-zen"), (.clipboard, "cmd-v-zen")] {
-            let url = checkouts.appendingPathComponent(slug + "/Resources/AppIcon.png")
+        let icons = dir.deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Resources/Utilities")
+        for utility in Utility.allCases {
+            let url = icons.appendingPathComponent(utility.rawValue + ".png")
             let image = try XCTUnwrap(NSImage(contentsOf: url))
             XCTAssertTrue(image.setName(utility.rawValue))
         }
