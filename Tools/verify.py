@@ -1,4 +1,4 @@
-"""Check the host's package graph, metadata and custom moon mark."""
+"""Check the host's package graph, metadata and Zen mascot."""
 import json
 import plistlib
 import struct

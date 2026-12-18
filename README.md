@@ -13,17 +13,17 @@ The app loads each utility in the same process using [ZenKit](https://github.com
 
 1. Open Zen Suite. **Discover** lists the available apps. Nothing starts until you choose **Add**.
 2. Quit the corresponding standalone app, then click **Add** to download, verify and start it. If it was already running, quit the standalone and click **Retry**.
-3. Click the moon to use your apps. Turn a switch off to stop an app and keep it in **My Apps**. Choose **Add Apps…** to return to Discover.
+3. Click the Zen Suite icon to use your apps. Turn a switch off to stop an app and keep it in **My Apps**. Choose **Add Apps…** to return to Discover.
 4. Open **Zen Suite → My Apps** and choose **… → Remove from My Apps** to stop an app and remove its downloaded module. Its preferences and data stay on this Mac. Add it again to resume with those settings.
 
 Discover loads compatible apps from the [Plugin Registry](https://thezensuite.com/api/plugins). Downloads come directly from each app’s GitHub release. Zen Suite checks for plugin updates on launch when automatic updates are enabled. You can also check manually in My Apps. Restart to apply updates. BarZen requires macOS 15 or later.
 
 Earlier previews keep previously enabled apps, apps you switched off and apps with a saved menu shortcut. Their on/off states are preserved.
-Select an added app in the sidebar to configure it. Right-click the moon for quick actions, Settings and Quit.
+Select an added app in the sidebar to configure it. Right-click the Zen Suite icon for quick actions, Settings and Quit.
 
-Under Menu Bar you can add AltTabZen and CmdVZen shortcuts or hide the moon.
+Under Menu Bar you can add AltTabZen and CmdVZen shortcuts or hide the Zen Suite icon.
 BarZen keeps its own handle to position and restore hidden items while it runs.
-Reopen Zen Suite from Finder or Spotlight to return to Settings when the moon is hidden.
+Reopen Zen Suite from Finder or Spotlight to return to Settings when the Zen Suite icon is hidden.
 
 The suite remembers enabled utilities across launches. Disable a utility before switching back to its standalone app.
 Older standalone builds may lack the shared lock. Avoid launching them while the corresponding module is active.
