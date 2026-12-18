@@ -9,13 +9,15 @@ with all utilities off unless the case specifies otherwise. Run `open "dist/Zen 
 
 | ID | Procedure | Expected result |
 | --- | --- | --- |
-| ZS-01 | Launch fresh. Close Settings, click the moon, press Escape and right-click the moon. | Settings appears once, no Dock tile, no utilities or recording enabled. The panel dismisses. The menu offers Settings and Quit. |
-| ZS-02 | Start standalone AltTabZen first. Toggle AltTabZen in Overview. Quit the standalone and retry. Then disable the module. | The first attempt explains the conflict and leaves the owner intact. Retry works. The module stops and releases its shortcut. |
-| ZS-03 | Enable AltTabZen. Show its shortcut and hide the moon. Reopen from Finder, show the moon and relaunch. | Only selected icons appear. Settings remains reachable. The enabled utility and icon preferences survive a restart. |
-| ZS-04 | With Accessibility denied, try window switching and direct paste with synthetic content. Review System. | No unauthorized input. Settings remains usable, with an access control. Retry on the authorized test account and check focus with two test windows. |
-| ZS-05 | Enable CmdVZen. Copy a test string with recording off, then opt in and copy a different test string. Disable recording and clear the test history. | Only the second test string appears. Standalone preferences and history stay separate. |
-| ZS-06 | With authorized access, enable BarZen, hide a disposable item and use the handle to recover it. Disable BarZen. | The handle stays available while enabled. The hidden item returns before shutdown completes. |
+| ZS-01 | Launch fresh. Close Settings, click the moon, press Escape and right-click the moon. | Discover appears, no Dock tile, no utilities or recording enabled. The empty moon menu offers Add Apps… and no switches. The panel dismisses. The menu offers Settings and Quit. |
+| ZS-02 | Start standalone AltTabZen first. Add AltTabZen in Discover. Quit the standalone and retry. Then disable the module. | The first attempt explains the conflict and leaves the owner intact. Retry works. The module stops and releases its shortcut. |
+| ZS-03 | Add AltTabZen. Show its shortcut and hide the moon. Reopen from Finder, show the moon and relaunch. | Only selected icons appear. Settings remains reachable. The enabled utility and icon preferences survive a restart. |
+| ZS-04 | With AltTabZen and CmdVZen added and Accessibility denied, try window switching and direct paste with synthetic content. Review System. | No unauthorized input. Settings remains usable, with an access control. Retry on the authorized test account and check focus with two test windows. |
+| ZS-05 | Add CmdVZen. Copy a test string with recording off, then opt in and copy a different test string. Disable recording and clear the test history. | Only the second test string appears. Standalone preferences and history stay separate. |
+| ZS-06 | With authorized access, add BarZen, hide a disposable item and use the handle to recover it. Disable BarZen. | The handle stays available while enabled. The hidden item returns before shutdown completes. |
 | ZS-07 | On two displays open the panel from each menu bar. Press Command-comma and visit each enabled utility. Quit and reopen. | Panel stays on the chosen display. Settings shows one shared System tab. All enabled utilities resume once. |
+| ZS-08 | Add just CmdVZen. Change a non-sensitive setting. Switch it off and relaunch. Remove it from My Apps via the ellipsis menu, then add it again. | Only CmdVZen appears in the sidebar and moon menu. Off persists. Remove clears its shortcut and returns to Discover. Adding it again restores the setting. |
+| ZS-09 | Upgrade a test account with one enabled and one previously disabled utility. | Both appear in My Apps, only the enabled app starts, and any untouched utility stays in Discover. |
 
 After each case restore icon visibility, turn off recording, disable utilities, restore the original test permission state and quit.
 Record pass or failure and any regression against the lifecycle and snapshot tests. Save only synthetic evidence.

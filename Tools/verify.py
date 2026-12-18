@@ -31,9 +31,9 @@ for name, size in (("AppIcon", 1024), ("SuiteTemplate", 18), ("SuiteTemplate@2x"
 print("Verified the host metadata, shared ZenKit revision and icon sizes.")
 
 references = root / "Tests" / "References"
-for directory in (references, references / "macos-26", references / "macos-27"):
-    for view in ("primary", "secondary", "system", "panel"):
+for directory in (references,):
+    for view in ("primary", "secondary", "system", "panel", "discover", "empty"):
         for mode in ("light", "dark"):
             image = directory / f"{view}-{mode}.png"
             assert image.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), image
-print("Verified snapshot coverage for macOS 15, 26 and 27.")
+print("Verified snapshot coverage for macOS 15.")

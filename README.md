@@ -7,13 +7,17 @@ The app loads each utility in the same process using [ZenKit](https://github.com
 
 <!-- zen-downloads -->
 
-<img src="Tests/References/panel-dark.png" width="310" alt="Zen Suite menu with all utilities off">
+<img src="Tests/References/panel-dark.png" width="310" alt="Zen Suite menu showing two added apps">
 
 ## Getting started
 
-1. Open Zen Suite. The first launch opens Settings and adds the moon icon to the menu bar. All utilities start off.
-2. Quit the standalone version of the utility you want to try. Turn it on in Overview or in the moon menu.
-3. Select the utility in the sidebar to configure it. Click its row in the moon menu to use it. Right-click the moon for quick actions, Settings and Quit.
+1. Open Zen Suite. **Discover** lists the included apps. Nothing starts until you choose **Add**.
+2. Quit the corresponding standalone app, then click **Add** to start it. If it was already running, quit the standalone and click **Retry**. No download is required.
+3. Click the moon to use your apps. Turn a switch off to stop an app and keep it in **My Apps**. Choose **Add Apps…** to return to Discover.
+4. Open **Zen Suite → My Apps** and choose **… → Remove from My Apps** to stop an app and hide its menu and sidebar entries. Its preferences and data stay on this Mac. Add it again to resume with those settings.
+
+Earlier previews keep previously enabled apps, apps you switched off and apps with a saved menu shortcut. Their on/off states are preserved.
+Select an added app in the sidebar to configure it. Right-click the moon for quick actions, Settings and Quit.
 
 Under Menu Bar you can add AltTabZen and CmdVZen shortcuts or hide the moon.
 BarZen keeps its own handle to position and restore hidden items while it runs.
@@ -25,7 +29,7 @@ Older standalone builds may lack the shared lock. Avoid launching them while the
 ## Privacy and permissions
 
 Zen Suite has its own bundle ID, preferences and clipboard storage. It does not import standalone history or permission grants.
-Clipboard recording requires a separate opt-in inside CmdVZen.
+Clipboard recording requires a separate opt-in inside CmdVZen. Turning it off in CmdVZen prevents recording when you add the app again.
 Use System to review Accessibility access for window control, menu bar management and direct paste.
 If access is denied, you can still use Settings and disable individual utilities.
 Zen Suite does not register a login item on first launch.

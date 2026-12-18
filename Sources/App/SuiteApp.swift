@@ -53,7 +53,8 @@ public final class SuiteApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     public func applicationDidFinishLaunching(_ notification: Notification) {
         do {
             let host = try ZenModuleHost(modules: Suite.modules()) { [weak self] id in
-                self?.show(Utility.allCases.first { $0.id == id })
+                guard let self, let app = self.suite.myApps.first(where: { $0.id == id }) else { return }
+                self.show(.app(app))
             }
             suite = Suite(host: host, defaults: .standard)
             suite.refreshIcons = { [weak self] in self?.reconcileIcons() }
@@ -61,7 +62,7 @@ public final class SuiteApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             reconcileIcons()
             let defaults = suite.defaults
             if !defaults.bool(forKey: "didWelcome") || !suite.errors.isEmpty {
-                show(nil)
+                show()
                 defaults.set(true, forKey: "didWelcome")
             }
         } catch {
@@ -147,7 +148,7 @@ public final class SuiteApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, self.panel?.isKeyWindow == true else { return event }
             if event.keyCode == 53 { self.dismiss(); return nil }
-            if ZenStatusMenu.isSettingsShortcut(event) { self.show(nil); return nil }
+            if ZenStatusMenu.isSettingsShortcut(event) { self.show(); return nil }
             return event
         }
         mainItem?.button?.highlight(true)
@@ -178,12 +179,12 @@ public final class SuiteApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if notification.object as? NSWindow === panel { dismiss() }
     }
 
-    @objc private func settings() { show(nil) }
+    @objc private func settings() { show() }
 
-    private func show(_ feature: Utility?) {
+    private func show(_ page: Destination? = nil) {
         guard !quitting, let suite else { return }
         dismiss()
-        suite.selected = feature
+        suite.destination = page ?? (suite.added.isEmpty ? .discover : .suite)
         if window == nil {
             window = ZenSettingsWindow.make(product: "Zen Suite", delegate: self) { SuiteSettings(suite: suite) }
         }
@@ -197,12 +198,12 @@ public final class SuiteApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if notification.object as? NSWindow === window {
             window?.contentViewController = nil
             window = nil
-            suite.selected = nil
+            suite.destination = .suite
         }
     }
 
     public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        show(nil)
+        show()
         return true
     }
 

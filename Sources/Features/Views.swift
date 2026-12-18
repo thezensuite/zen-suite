@@ -32,7 +32,7 @@ struct UtilitySwitch: View {
 struct QuickPanel: View {
     @ObservedObject var suite: Suite
     let open: (Utility) -> Void
-    let settings: (Utility?) -> Void
+    let settings: (Destination?) -> Void
     var body: some View {
         VStack(spacing: 0) {
             HStack {
@@ -41,17 +41,23 @@ struct QuickPanel: View {
                 ZenSettingsButton { settings(nil) }
             }.padding(.horizontal, 6).padding(.bottom, 8)
             Divider()
-            ForEach(Utility.allCases) { utility in
+            if suite.added.isEmpty {
+                VStack(spacing: 9) {
+                    Text("Choose the apps you want to use.").foregroundStyle(.secondary)
+                    Button("Add Apps…") { settings(.discover) }.buttonStyle(.borderedProminent)
+                }.padding(.vertical, 20)
+            }
+            ForEach(suite.myApps) { utility in
                 HStack(spacing: 10) {
                     Button {
                         if suite.active.contains(utility) { open(utility) }
-                        else { settings(utility) }
+                        else { settings(.app(utility)) }
                     } label: {
                         HStack(spacing: 10) {
                             UtilityIcon(utility: utility).frame(width: 34, height: 34)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(utility.rawValue).fontWeight(.medium)
-                                Text(suite.active.contains(utility) ? utility.action : "Set up…")
+                                Text(suite.active.contains(utility) ? utility.action : "Off")
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
@@ -65,7 +71,12 @@ struct QuickPanel: View {
             }
             Divider()
             HStack {
-                Text("\(suite.active.count) of \(Utility.allCases.count) enabled").foregroundStyle(.secondary)
+                if !suite.added.isEmpty && suite.canAdd {
+                    Button { settings(.discover) } label: { Label("Add Apps…", systemImage: "plus") }
+                        .buttonStyle(.plain)
+                } else if !suite.added.isEmpty {
+                    Text("\(suite.active.count) running").foregroundStyle(.secondary)
+                }
                 Spacer()
                 Button("Quit Zen Suite") { NSApp.terminate(nil) }.buttonStyle(.plain)
             }.font(.callout).padding(.horizontal, 6).padding(.top, 10)
@@ -81,16 +92,22 @@ struct SuiteSettings: View {
     var body: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
-                navigation(nil)
-                Text("Utilities").font(.caption.bold()).foregroundStyle(.secondary)
-                    .padding(.top, 14).padding(.leading, 9)
-                ForEach(Utility.allCases) { navigation($0) }
+                navigation(.suite, "Zen Suite", "square.grid.2x2.fill")
+                navigation(.discover, "Discover", "safari")
+                if !suite.added.isEmpty {
+                    Text("My Apps").font(.caption.bold()).foregroundStyle(.secondary)
+                        .padding(.top, 14).padding(.leading, 9)
+                    ForEach(suite.myApps) { navigation(.app($0), $0.rawValue, $0.symbol) }
+                }
                 Spacer()
                 Text("Zen Suite  \(suite.host.services.version)")
                     .font(.caption).foregroundStyle(.secondary).padding(.leading, 9)
             }.padding(12).frame(width: 174).background(.quaternary.opacity(0.55))
             Divider()
-            if let feature = suite.selected {
+            switch suite.destination {
+            case .discover:
+                discover
+            case .app(let feature):
                 VStack(spacing: 0) {
                     HStack {
                         Text(feature.rawValue).font(.title3.bold())
@@ -112,31 +129,31 @@ struct SuiteSettings: View {
                     }
                     Spacer(minLength: 0)
                 }.frame(width: ZenMetrics.settingsWidth)
-            } else {
-                ZenSettings(tabs: ZenTabs("Overview", "Menu Bar"), services: suite.host.services,
+            case .suite:
+                ZenSettings(tabs: ZenTabs("My Apps", "Menu Bar"), services: suite.host.services,
                             height: 610, accessibilityHint: "Allow Zen Suite to switch windows, manage menu items and paste directly. Clipboard recording is a separate choice.", initial: initial) { tab in
                     if tab == .primary { overview } else { icons }
                 } footer: {
-                    Text("\(suite.active.count) of \(Utility.allCases.count) enabled").foregroundStyle(.secondary)
+                    Text("\(suite.active.count) running").foregroundStyle(.secondary)
                 }
             }
         }.frame(height: 610)
     }
 
-    private func navigation(_ utility: Utility?) -> some View {
-        let selected = suite.selected == utility
+    private func navigation(_ page: Destination, _ title: String, _ symbol: String) -> some View {
+        let selected = suite.destination == page
         return Button {
-            suite.selected = utility
+            suite.destination = page
         } label: {
             HStack(spacing: 8) {
-                if let utility {
+                if case .app(let utility) = page {
                     UtilityIcon(utility: utility).frame(width: 25, height: 25)
                 } else {
-                    Image(systemName: "square.grid.2x2.fill").frame(width: 25, height: 25)
+                    Image(systemName: symbol).frame(width: 25, height: 25)
                 }
-                Text(utility?.rawValue ?? "Zen Suite").fontWeight(.medium)
+                Text(title).fontWeight(.medium)
                 Spacer(minLength: 0)
-                if let utility, suite.active.contains(utility) {
+                if case .app(let utility) = page, suite.active.contains(utility) {
                     Circle().fill(selected ? Color.white : Color.green).frame(width: 6, height: 6)
                 }
             }
@@ -147,27 +164,97 @@ struct SuiteSettings: View {
         }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
     }
 
+    private var discover: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Discover").font(.largeTitle.bold())
+                Text("Add an app to start using it right away.").foregroundStyle(.secondary)
+            }.padding(.horizontal, 22).padding(.top, 24)
+            Form {
+                Section {
+                    ForEach(Utility.allCases) { utility in
+                        VStack(alignment: .leading) {
+                            HStack(spacing: 12) {
+                                UtilityIcon(utility: utility).frame(width: 50, height: 50)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(utility.rawValue).font(.headline)
+                                    ZenHint(utility.summary)
+                                }
+                                Spacer(minLength: 0)
+                                if suite.errors[utility] != nil && !suite.active.contains(utility) {
+                                    Button("Retry") { suite.enable(utility) }
+                                } else if suite.added.contains(utility) {
+                                    Label("Added", systemImage: "checkmark").foregroundStyle(.secondary)
+                                } else {
+                                    Button { suite.add(utility) } label: {
+                                        Label("Add", systemImage: "plus").frame(minWidth: 48)
+                                    }.buttonStyle(.borderedProminent)
+                                        .accessibilityLabel("Add " + utility.rawValue)
+                                        .accessibilityIdentifier("add." + utility.rawValue)
+                                }
+                            }.padding(.vertical, 9)
+                            problem(utility)
+                        }
+                    }
+                } footer: {
+                    ZenHint("All apps are included in Zen Suite. Quit the standalone app before adding it here.")
+                }
+            }.formStyle(.grouped).scrollContentBackground(.hidden)
+            Divider()
+            HStack {
+                Text("\(suite.added.count) of \(Utility.allCases.count) added").foregroundStyle(.secondary)
+                Spacer()
+                Button("My Apps") { suite.destination = .suite }
+                    .disabled(suite.added.isEmpty)
+            }.padding(.horizontal, ZenMetrics.contentInset).frame(height: ZenMetrics.footerHeight)
+        }.frame(width: ZenMetrics.settingsWidth)
+    }
+
+    @ViewBuilder
+    private func problem(_ utility: Utility) -> some View {
+        if let error = suite.errors[utility] {
+            Label(error, systemImage: "exclamationmark.triangle")
+                .foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     private var overview: some View {
         Form {
             Section {
-                ForEach(Utility.allCases) { utility in
+                if suite.added.isEmpty {
+                    Text("Add your first app from Discover.").foregroundStyle(.secondary)
+                }
+                ForEach(suite.myApps) { utility in
                     VStack(alignment: .leading) {
                         HStack(spacing: 10) {
                             UtilityIcon(utility: utility).frame(width: 42, height: 42)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(utility.rawValue).font(.headline)
-                                ZenHint(utility.summary)
-                                Button("Settings…") { suite.selected = utility }.buttonStyle(.link)
+                                Button("Settings…") { suite.destination = .app(utility) }.buttonStyle(.link)
                             }
+                            Spacer()
                             UtilitySwitch(suite: suite, utility: utility)
+                            Menu {
+                                Button("Remove from My Apps") { Task { await suite.remove(utility) } }
+                            } label: {
+                                Image(systemName: "ellipsis.circle").font(.title3)
+                            }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                                .disabled(suite.stopping.contains(utility))
+                                .accessibilityLabel(utility.rawValue + " options")
                         }.padding(.vertical, 5)
-                        if let error = suite.errors[utility] {
-                            Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
-                        }
+                        problem(utility)
                     }
                 }
-            } header: { Text("Your utilities").font(.title2.bold()) }
-              footer: { ZenHint("Quit the standalone app before enabling a utility. Settings and clipboard history stay separate.") }
+                if suite.canAdd {
+                    Button { suite.destination = .discover } label: {
+                        Label("Add Apps…", systemImage: "plus")
+                    }.buttonStyle(.link)
+                }
+            } footer: {
+                if !suite.added.isEmpty {
+                    ZenHint("Turning an app off keeps it here. Removing it stops the app and keeps its settings and data.")
+                }
+            }
         }
     }
 
@@ -177,15 +264,19 @@ struct SuiteSettings: View {
                 Toggle("Show Zen Suite in the menu bar", isOn: Binding(
                     get: { !suite.hideSuite }, set: { suite.hideSuite = !$0; suite.refreshIcons?() }))
             } footer: { ZenHint("Open Zen Suite from Finder or Spotlight to return to Settings at any time.") }
-            Section {
-                ForEach([Utility.switcher, .clipboard]) { utility in
-                    Toggle(utility.rawValue, isOn: Binding(get: { suite.shortcuts.contains(utility) }, set: { value in
-                        if value { suite.shortcuts.insert(utility) } else { suite.shortcuts.remove(utility) }
-                        suite.refreshIcons?()
-                    }))
-                }
-            } header: { Text("Extra icons for enabled utilities") }
-              footer: { ZenHint("BarZen keeps its own menu bar handle while enabled so you can reach and restore hidden items.") }
+            if !suite.added.isEmpty {
+                Section {
+                    ForEach(suite.myApps.filter { $0 != .bar }) { utility in
+                        Toggle(utility.rawValue, isOn: Binding(get: { suite.shortcuts.contains(utility) }, set: { value in
+                            if value { suite.shortcuts.insert(utility) } else { suite.shortcuts.remove(utility) }
+                            suite.refreshIcons?()
+                        }))
+                    }
+                    if suite.added.contains(.bar) {
+                        ZenHint("BarZen keeps its own menu bar handle while enabled so you can reach and restore hidden items.")
+                    }
+                } header: { Text("Extra icons for enabled apps") }
+            }
         }
     }
 }

@@ -28,10 +28,11 @@ private final class Probe: ZenModule {
 }
 
 final class SuiteTests: XCTestCase {
-    @MainActor private func fixture(_ modules: [any ZenModule]) throws -> Suite {
+    @MainActor private func fixture(_ modules: [any ZenModule], saved: [String: Any] = [:]) throws -> Suite {
         let id = "test.zen." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: id))
         addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: id) }
+        for (key, value) in saved { defaults.set(value, forKey: key) }
         let services = ZenServices(previewLogin: .off, trusted: false, updates: .unavailable, version: "0.1.0")
         let host = try ZenModuleHost(modules: modules, services: services, namespace: id)
         let probe = modules.first as? Probe
@@ -44,6 +45,7 @@ final class SuiteTests: XCTestCase {
         suite.start()
         XCTAssertFalse(suite.hideSuite)
         XCTAssertTrue(suite.shortcuts.isEmpty)
+        XCTAssertTrue(suite.myApps.isEmpty)
         XCTAssertTrue(suite.active.isEmpty)
         for utility in Utility.allCases {
             XCTAssertNil(suite.host.settingsView(for: utility.id))
@@ -57,9 +59,11 @@ final class SuiteTests: XCTestCase {
         // Avoid any dependency on a real standalone app running on this Mac.
         let suite = try fixture([probe])
         let other = try fixture([probe])
-        suite.enable(.switcher)
+        suite.add(.switcher)
         XCTAssertTrue(suite.active.contains(.switcher))
-        other.enable(.switcher)
+        other.add(.switcher)
+        XCTAssertEqual(other.myApps, [.switcher])
+        XCTAssertTrue(other.active.isEmpty)
         XCTAssertNotNil(other.errors[.switcher])
         XCTAssertFalse(other.defaults.bool(forKey: Utility.switcher.id))
         XCTAssertEqual(probe.events, ["created", "started"])
@@ -72,16 +76,15 @@ final class SuiteTests: XCTestCase {
 
     @MainActor func testSessionLifecycleAndPreferences() async throws {
         let probe = Probe()
-        let suite = try fixture([probe])
-        suite.defaults.set(true, forKey: Utility.switcher.id)
+        let suite = try fixture([probe], saved: [Utility.switcher.id: true])
         suite.start()
         suite.enable(.switcher)
         suite.present(.switcher)
-        suite.selected = .switcher
+        suite.destination = .app(.switcher)
         XCTAssertNotNil(suite.host.settingsView(for: probe.id))
         await suite.disable(.switcher)
         suite.present(.switcher)
-        XCTAssertNil(suite.selected)
+        XCTAssertEqual(suite.destination, .suite)
         XCTAssertNil(suite.host.settingsView(for: probe.id))
         XCTAssertFalse(suite.defaults.bool(forKey: Utility.switcher.id))
         XCTAssertEqual(probe.events, ["created", "started", "presented", "stopped"])
@@ -98,8 +101,64 @@ final class SuiteTests: XCTestCase {
         XCTAssertTrue(restored.hideSuite)
     }
 
+    @MainActor func testAddOffRemoveAndReAdd() async throws {
+        let probe = Probe()
+        let suite = try fixture([probe])
+        suite.enable(.switcher)
+        XCTAssertTrue(probe.events.isEmpty)
+        suite.add(.switcher)
+        suite.add(.switcher)
+        XCTAssertEqual(suite.myApps, [.switcher])
+        XCTAssertEqual(probe.events, ["created", "started"])
+        await suite.disable(.switcher)
+        XCTAssertEqual(suite.myApps, [.switcher])
+        let off = Suite(host: suite.host, defaults: suite.defaults)
+        off.start()
+        XCTAssertEqual(off.myApps, [.switcher])
+        XCTAssertTrue(off.active.isEmpty)
+        suite.enable(.switcher)
+        suite.shortcuts.insert(.switcher)
+        suite.destination = .app(.switcher)
+        await suite.remove(.switcher)
+        XCTAssertEqual(probe.events.suffix(3), ["created", "started", "stopped"])
+        XCTAssertEqual(suite.destination, .discover)
+        XCTAssertTrue(suite.myApps.isEmpty)
+        XCTAssertTrue(suite.shortcuts.isEmpty)
+        XCTAssertFalse(suite.host.isEnabled(probe.id))
+        let empty = Suite(host: suite.host, defaults: suite.defaults)
+        XCTAssertTrue(empty.myApps.isEmpty)
+        suite.add(.switcher)
+        XCTAssertEqual(suite.active, [.switcher])
+        await suite.shutdown()
+    }
+
+    @MainActor func testLegacyOffAndShortcutPreferencesBecomeMembers() async throws {
+        let suite = try fixture(Suite.modules(), saved: [
+            Utility.clipboard.id: false, "menuItems": [Utility.switcher.id]
+        ])
+        suite.start()
+        XCTAssertEqual(suite.myApps, [.switcher, .clipboard])
+        XCTAssertTrue(suite.active.isEmpty)
+        await suite.remove(.clipboard)
+        XCTAssertEqual(suite.myApps, [.switcher])
+        XCTAssertEqual(suite.defaults.stringArray(forKey: "myApps"), [Utility.switcher.id])
+        await suite.shutdown()
+    }
+
+    @MainActor func testRemovedAppCannotRestartWithStaleFlags() async throws {
+        let probe = Probe()
+        let suite = try fixture([probe], saved: [
+            "myApps": [String](), Utility.switcher.id: true, "menuItems": [Utility.switcher.id]
+        ])
+        suite.start()
+        XCTAssertTrue(suite.myApps.isEmpty)
+        XCTAssertTrue(suite.shortcuts.isEmpty)
+        XCTAssertTrue(probe.events.isEmpty)
+        await suite.shutdown()
+    }
+
     @MainActor func testSnapshots() async throws {
-        let suite = try fixture(Suite.modules())
+        let suite = try fixture([Probe()], saved: ["myApps": [Utility.switcher.id, Utility.clipboard.id]])
         let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("References")
         let checkouts = dir.deletingLastPathComponent().deletingLastPathComponent()
@@ -110,6 +169,7 @@ final class SuiteTests: XCTestCase {
             XCTAssertTrue(image.setName(utility.rawValue))
         }
         let record = ProcessInfo.processInfo.environment["ZEN_RECORD_SNAPSHOTS"] == "1"
+        suite.enable(.switcher)
         for section in [ZenSection.primary, .secondary, .system] {
             try ZenSnapshot.verify(SuiteSettings(suite: suite, initial: section),
                 name: section.rawValue, directory: dir, record: record)
@@ -117,5 +177,12 @@ final class SuiteTests: XCTestCase {
         try ZenSnapshot.verify(QuickPanel(suite: suite, open: { _ in }, settings: { _ in }),
                                name: "panel", directory: dir, record: record)
         await suite.shutdown()
+
+        let fresh = try fixture(Suite.modules())
+        fresh.destination = .discover
+        try ZenSnapshot.verify(SuiteSettings(suite: fresh), name: "discover", directory: dir, record: record)
+        try ZenSnapshot.verify(QuickPanel(suite: fresh, open: { _ in }, settings: { _ in }),
+                               name: "empty", directory: dir, record: record)
+        await fresh.shutdown()
     }
 }

@@ -31,6 +31,10 @@ enum Utility: String, CaseIterable, Identifiable {
     }
 }
 
+enum Destination: Equatable {
+    case suite, discover, app(Utility)
+}
+
 @MainActor
 final class Suite: ObservableObject {
     static func modules() -> [any ZenModule] { [AltTabModule(), BarModule(), ClipboardModule()] }
@@ -41,7 +45,10 @@ final class Suite: ObservableObject {
     @Published private(set) var active = Set<Utility>()
     @Published private(set) var stopping = Set<Utility>()
     @Published private(set) var errors = [Utility: String]()
-    @Published var selected: Utility?
+    @Published var destination: Destination = .suite
+    @Published private(set) var added: Set<Utility>
+    var myApps: [Utility] { Utility.allCases.filter(added.contains) }
+    var canAdd: Bool { added.count < Utility.allCases.count }
     @Published var hideSuite: Bool {
         didSet { defaults.set(hideSuite, forKey: "hideSuite") }
     }
@@ -57,18 +64,54 @@ final class Suite: ObservableObject {
         self.defaults = defaults
         hideSuite = defaults.bool(forKey: "hideSuite")
         let ids = defaults.stringArray(forKey: "menuItems") ?? []
-        shortcuts = Set(Utility.allCases.filter { ids.contains($0.id) && $0 != .bar })
+        let restored: Set<Utility>
+        if let saved = defaults.stringArray(forKey: "myApps") {
+            restored = Set(Utility.allCases.filter { saved.contains($0.id) })
+        } else {
+            // Earlier builds wrote a Boolean only after a successful first activation.
+            // A saved false means previously used and currently switched off.
+            restored = Set(Utility.allCases.filter {
+                defaults.object(forKey: $0.id) != nil || ids.contains($0.id)
+            })
+        }
+        added = restored
+        shortcuts = Set(restored.filter { ids.contains($0.id) && $0 != .bar })
+    }
+
+    private func saveApps() {
+        defaults.set(myApps.map(\.id), forKey: "myApps")
+    }
+
+    func add(_ utility: Utility) {
+        guard !closing, added.insert(utility).inserted else { return }
+        saveApps()
+        enable(utility)
+    }
+
+    func remove(_ utility: Utility) async {
+        guard !closing, added.contains(utility), !stopping.contains(utility) else { return }
+        if active.contains(utility) {
+            await disable(utility)
+            guard !active.contains(utility) else { return }
+        }
+        if destination == .app(utility) { destination = .suite }
+        errors[utility] = nil
+        shortcuts.remove(utility)
+        defaults.removeObject(forKey: utility.id)
+        added.remove(utility)
+        saveApps()
+        if added.isEmpty { destination = .discover }
     }
 
     func start() {
         host.startServices()
-        for utility in Utility.allCases where defaults.bool(forKey: utility.id) {
+        for utility in myApps where defaults.bool(forKey: utility.id) {
             enable(utility)
         }
     }
 
     func enable(_ utility: Utility) {
-        guard !closing, !stopping.contains(utility), !active.contains(utility) else { return }
+        guard !closing, added.contains(utility), !stopping.contains(utility), !active.contains(utility) else { return }
         do {
             try host.enable(moduleID(utility))
             active.insert(utility)
@@ -85,7 +128,7 @@ final class Suite: ObservableObject {
     func disable(_ utility: Utility) async {
         guard !closing, active.contains(utility), stopping.insert(utility).inserted else { return }
         defer { stopping.remove(utility) }
-        if selected == utility { selected = nil }
+        if destination == .app(utility) { destination = .suite }
         defaults.set(false, forKey: utility.id)
         await Task.yield()
         do {
@@ -107,7 +150,7 @@ final class Suite: ObservableObject {
 
     func shutdown() async {
         closing = true
-        selected = nil
+        destination = .suite
         await host.shutdown()
         active.removeAll()
     }

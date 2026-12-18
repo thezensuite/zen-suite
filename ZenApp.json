@@ -3,7 +3,7 @@
   "module": "ZenSuiteModule",
   "repository": "thezensuite/zen-suite",
   "bundleID": "com.thezensuite.ZenSuite",
-  "primaryTab": "Overview",
+  "primaryTab": "My Apps",
   "secondaryTab": "Menu Bar",
   "symbol": "Mark.svg",
   "minimumSystem": "14.0",
