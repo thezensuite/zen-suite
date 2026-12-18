@@ -266,9 +266,9 @@ final class Suite: ObservableObject {
         } catch let failure as PluginError {
             errors[utility] = failure.localizedDescription
         } catch ZenModuleError.inUse {
-            errors[utility] = "Quit the separate \(utility.rawValue) app, then turn it on here."
+            errors[utility] = "Quit the separate \(utility.displayName) app, then turn it on here."
         } catch {
-            errors[utility] = "Couldn’t start \(utility.rawValue). Try opening Zen Suite again."
+            errors[utility] = "Couldn’t start \(utility.displayName). Try opening Zen Suite again."
         }
     }
 
@@ -285,7 +285,7 @@ final class Suite: ObservableObject {
             refreshIcons?()
         } catch {
             defaults.set(true, forKey: utility.id)
-            errors[utility] = "Couldn’t stop \(utility.rawValue). Try again."
+            errors[utility] = "Couldn’t stop \(utility.displayName). Try again."
         }
     }
 

@@ -5,7 +5,7 @@ import ZenSystem
 struct UtilityIcon: View {
     let utility: Utility
     var body: some View {
-        if let icon = NSImage(named: utility.rawValue) {
+        if let icon = NSImage(named: utility.displayName) {
             Image(nsImage: icon).resizable().interpolation(.high)
         } else if !Utility.allCases.contains(utility) {
             AsyncImage(url: URL(string: "https://thezensuite.com/assets/\(utility.repo)-icon.png")) { phase in
@@ -23,12 +23,12 @@ struct UtilitySwitch: View {
     @ObservedObject var suite: Suite
     let utility: Utility
     var body: some View {
-        Toggle(utility.rawValue, isOn: Binding(get: { suite.active.contains(utility) }, set: { on in
+        Toggle(utility.displayName, isOn: Binding(get: { suite.active.contains(utility) }, set: { on in
             if on { suite.retry(utility) }
             else { Task { await suite.disable(utility) } }
         }))
         .toggleStyle(.switch).labelsHidden().disabled(suite.stopping.contains(utility) || suite.busy.contains(utility))
-        .accessibilityLabel("Enable " + utility.rawValue)
+        .accessibilityLabel("Enable " + utility.displayName)
         .accessibilityIdentifier("enable." + utility.rawValue)
     }
 }
@@ -61,7 +61,7 @@ struct QuickPanel: View {
                         HStack(spacing: 10) {
                             UtilityIcon(utility: utility).frame(width: 34, height: 34)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(utility.rawValue).fontWeight(.medium)
+                                Text(utility.displayName).fontWeight(.medium)
                                 Text(suite.active.contains(utility) ? utility.action : "Off")
                                     .font(.caption).foregroundStyle(.secondary)
                             }
@@ -102,7 +102,7 @@ struct SuiteSettings: View {
                 if !suite.added.isEmpty {
                     Text("My Apps").font(.caption.bold()).foregroundStyle(.secondary)
                         .padding(.top, 14).padding(.leading, 9)
-                    ForEach(suite.myApps) { navigation(.app($0), $0.rawValue, $0.symbol) }
+                    ForEach(suite.myApps) { navigation(.app($0), $0.displayName, $0.symbol) }
                 }
                 Spacer()
                 Text("Zen Suite  \(suite.host.services.version)")
@@ -115,7 +115,7 @@ struct SuiteSettings: View {
             case .app(let feature):
                 VStack(spacing: 0) {
                     HStack {
-                        Text(feature.rawValue).font(.title3.bold())
+                        Text(feature.displayName).font(.title3.bold())
                         Spacer()
                         UtilitySwitch(suite: suite, utility: feature)
                     }.padding(.horizontal, 22).frame(height: 54)
@@ -128,7 +128,7 @@ struct SuiteSettings: View {
                         Text(feature.summary).padding(.top, 12)
                         Text(suite.errors[feature] ?? "Uses separate settings from the standalone app.")
                             .foregroundStyle(.secondary).padding(.vertical, 8)
-                        Button("Enable " + feature.rawValue) { suite.retry(feature) }
+                        Button("Enable " + feature.displayName) { suite.retry(feature) }
                             .buttonStyle(.borderedProminent).disabled(suite.stopping.contains(feature))
                         Spacer()
                     }
@@ -182,7 +182,7 @@ struct SuiteSettings: View {
                             HStack(spacing: 12) {
                                 UtilityIcon(utility: utility).frame(width: 50, height: 50)
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(utility.rawValue).font(.headline)
+                                    Text(utility.displayName).font(.headline)
                                     ZenHint(utility.summary)
                                 }
                                 Spacer(minLength: 0)
@@ -198,7 +198,7 @@ struct SuiteSettings: View {
                                     Button { suite.add(utility) } label: {
                                         Label("Add", systemImage: "plus").frame(minWidth: 48)
                                     }.buttonStyle(.borderedProminent)
-                                        .accessibilityLabel("Add " + utility.rawValue)
+                                        .accessibilityLabel("Add " + utility.displayName)
                                         .accessibilityIdentifier("add." + utility.rawValue)
                                 }
                             }.padding(.vertical, 9)
@@ -238,7 +238,7 @@ struct SuiteSettings: View {
                         HStack(spacing: 10) {
                             UtilityIcon(utility: utility).frame(width: 42, height: 42)
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(utility.rawValue).font(.headline)
+                                Text(utility.displayName).font(.headline)
                                 if let version = suite.version(utility) {
                                     Text(version).font(.caption).foregroundStyle(.secondary)
                                 }
@@ -252,7 +252,7 @@ struct SuiteSettings: View {
                                 Image(systemName: "ellipsis.circle").font(.title3)
                             }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                                 .disabled(suite.stopping.contains(utility) || suite.busy.contains(utility))
-                                .accessibilityLabel(utility.rawValue + " options")
+                                .accessibilityLabel(utility.displayName + " options")
                         }.padding(.vertical, 5)
                         problem(utility)
                     }
@@ -291,7 +291,7 @@ struct SuiteSettings: View {
             if !suite.added.isEmpty {
                 Section {
                     ForEach(suite.myApps.filter { $0 != .bar }) { utility in
-                        Toggle(utility.rawValue, isOn: Binding(get: { suite.shortcuts.contains(utility) }, set: { value in
+                        Toggle(utility.displayName, isOn: Binding(get: { suite.shortcuts.contains(utility) }, set: { value in
                             if value { suite.shortcuts.insert(utility) } else { suite.shortcuts.remove(utility) }
                             suite.refreshIcons?()
                         }))

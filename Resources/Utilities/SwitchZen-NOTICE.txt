@@ -1,4 +1,4 @@
-AltTabZen
+SwitchZen
 Copyright (c) 2026 chanjeon-dev
 SPDX-License-Identifier: GPL-3.0-only
 
@@ -9,7 +9,7 @@ including the implied warranties of merchantability and fitness for a
 particular purpose. See the accompanying license for details.
 
 For the corresponding source, choose the source archive for your version at
-https://github.com/thezensuite/alt-tab-zen/releases
+https://github.com/thezensuite/switch-zen/releases
 Build instructions are in README.md. Package.resolved identifies the
 ZenKit revision. Its Package.swift identifies the Sparkle release.
 The app includes the separate ZenKit and Sparkle license notices.

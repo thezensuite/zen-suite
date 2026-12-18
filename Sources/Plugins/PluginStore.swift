@@ -284,7 +284,7 @@ final class PluginStore {
 final class PluginSlot: ZenModule {
     let utility: Utility
     var id: String { utility.id }
-    var name: String { utility.rawValue }
+    var name: String { utility.displayName }
     var legacyIDs: [String] { loaded?.legacyIDs ?? [] }
     private(set) var loaded: (any ZenModule)?
     private(set) var version: String?

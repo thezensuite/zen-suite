@@ -52,7 +52,7 @@ public final class SuiteApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
               let defaults = UserDefaults(suiteName: namespace),
               host.modules.map(\.id) == Utility.allCases.map(\.id) else { throw CocoaError(.fileReadCorruptFile) }
         let suite = Suite(host: host, defaults: defaults)
-        let images = ["SuiteTemplate", "MenuBarTemplate"] + Utility.allCases.flatMap { [$0.rawValue, $0.rawValue + "Template"] }
+        let images = ["SuiteTemplate", "MenuBarTemplate"] + Utility.allCases.flatMap { [$0.displayName, $0.displayName + "Template"] }
         for name in images where NSImage(named: name)?.isValid != true {
             throw ZenModuleError.unavailable(name)
         }
@@ -86,9 +86,9 @@ public final class SuiteApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    private func statusItem(_ name: String, asset: String, symbol: String) -> NSStatusItem {
+    private func statusItem(_ name: String, asset: String, symbol: String, autosave: String? = nil) -> NSStatusItem {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.autosaveName = name
+        item.autosaveName = autosave ?? name
         ZenStatusMenu.configure(item, product: name, fallback: symbol, target: self, action: #selector(clicked))
         let image = Bundle.main.image(forResource: asset) ?? NSImage(systemSymbolName: symbol, accessibilityDescription: name)
         image?.size = NSSize(width: 18, height: 18)
@@ -108,7 +108,8 @@ public final class SuiteApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         for utility in suite.available where utility != .bar {
             if suite.active.contains(utility) && suite.shortcuts.contains(utility) {
                 if extras[utility] == nil {
-                    extras[utility] = statusItem(utility.rawValue, asset: utility.rawValue + "Template", symbol: utility.symbol)
+                    extras[utility] = statusItem(utility.displayName, asset: utility.displayName + "Template",
+                                                  symbol: utility.symbol, autosave: utility.rawValue)
                 }
             } else if let item = extras.removeValue(forKey: utility) {
                 NSStatusBar.system.removeStatusItem(item)

@@ -16,6 +16,25 @@ final class RegistryTests: XCTestCase {
         try PluginRegistry.parse(JSONSerialization.data(withJSONObject:["schema":1,"plugins":list]))
     }
 
+    func testRebrandsKeepSignedNamesAndAcceptOnlyKnownRepositoryAliases() throws {
+        for (utility, title, legacy) in [(Utility.switcher, "SwitchZen", "alt-tab-zen"),
+                                         (.clipboard, "ClipboardZen", "cmd-v-zen")] {
+            let prior = item(utility.rawValue, legacy)
+            let current = item(utility.rawValue, utility.repo)
+            let old = try XCTUnwrap(registry([prior]).entry(utility))
+            let new = try XCTUnwrap(registry([current]).entry(utility))
+            XCTAssertEqual(old.app.repo, utility.repo)
+            XCTAssertEqual(old.app.displayName, title)
+            XCTAssertEqual(new.app.id, "com.thezensuite." + utility.rawValue)
+            XCTAssertEqual(old.release, new.release)
+            XCTAssertTrue(new.release.identifier.contains(".plugin." + utility.rawValue + "."))
+            XCTAssertThrowsError(try registry([prior, current]))
+            XCTAssertThrowsError(try registry([item(title, "other-zen")]))
+            XCTAssertThrowsError(try registry([item("OtherZen", legacy)]))
+            XCTAssertThrowsError(try registry([item(title, utility.repo)]))
+        }
+    }
+
     func testRejectRedirectsAliasesAndUnsupportedCapabilities() throws {
         for (key, value) in ["id":"../x", "name":"../AppZen", "downloadURL":"https://example.com",
                              "icon":"file:///secret", "sha256":"0", "architecture":"i386"] {

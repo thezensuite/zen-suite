@@ -41,10 +41,10 @@ shared ZenCompatibility
 shared ZenSystem -framework Sparkle
 shared ZenUI
 shared ZenModule "$lab/Bridge.swift"
-repo="${ALTTAB_SOURCE:-.build/checkouts/alt-tab-zen}"
+repo="${ALTTAB_SOURCE:-.build/checkouts/switch-zen}"
 if ! git -C "$repo" cat-file -e "$v2^{commit}" 2>/dev/null; then
     repo="$out/source.git"
-    git clone --bare --quiet https://github.com/thezensuite/alt-tab-zen.git "$repo"
+    git clone --bare --quiet https://github.com/thezensuite/switch-zen.git "$repo"
 fi
 for n in 1 2; do
     opt=(-D BASELINE)

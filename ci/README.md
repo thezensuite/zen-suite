@@ -8,7 +8,7 @@ downloads. Dotted arrows show pinned inputs and notifications.
 
 ```mermaid
 flowchart TB
-    subgraph A["alt-tab-zen · bar-zen · cmd-v-zen · layout-zen"]
+    subgraph A["switch-zen · bar-zen · clipboard-zen · layout-zen"]
       direction LR
       PR["Utility PR"] --> CI["App CI and protected main"]
       CI --> D["Rehearse, sign and notarize"]
@@ -92,3 +92,16 @@ token or changes to standalone release triggers are needed.
   the host. New permissions, architectures or ABI revisions need host support.
   The separate registry.yml job announces artifacts after attachment with
   GitHub OIDC. Manual dispatch on main can recover a missed notification.
+
+## Product names and compatibility
+
+SwitchZen and ClipboardZen use the current GitHub slugs. The API 1 plugin filenames,
+signing identifiers, catalog names and installation directories keep their original
+product keys. The SDK selects the reviewed module from the tagged ZenApp.json.
+Consumers must update the pinned SDK in their plugin workflows before releasing
+from the renamed repositories. The policy-only ZenKit revision listed in the SDK
+has the same runtime sources and package manifest as the host pin.
+
+New hosts request `/api/plugins?names=2` and normalize cached legacy repository
+IDs. The unqualified endpoint remains available for earlier hosts. Keep both
+GitHub repository redirects intact for their downloads.

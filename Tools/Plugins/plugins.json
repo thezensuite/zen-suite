@@ -1,8 +1,10 @@
 {
   "AltTabZen": {
-    "repo": "alt-tab-zen",
-    "module": "AltTabModule",
-    "core": "DeckCore"
+    "repo": "switch-zen",
+    "module": "SwitchZenModule",
+    "core": "DeckCore",
+    "displayName": "SwitchZen",
+    "legacyModule": "AltTabModule"
   },
   "BarZen": {
     "repo": "bar-zen",
@@ -10,9 +12,10 @@
     "core": "Policy"
   },
   "CmdVZen": {
-    "repo": "cmd-v-zen",
+    "repo": "clipboard-zen",
     "module": "ClipboardModule",
-    "core": "History"
+    "core": "History",
+    "displayName": "ClipboardZen"
   },
   "LayoutZen": {
     "repo": "layout-zen",

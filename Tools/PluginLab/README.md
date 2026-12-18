@@ -1,4 +1,4 @@
-# AltTabZen plugin lab
+# SwitchZen plugin lab (historical AltTabZen builds)
 
 This opt-in macOS experiment builds a separate, headless host and two dynamically loaded AltTabZen libraries.
 The regular Zen Suite app still uses bundled modules. Neither its Discover screen nor any standalone build runs this lab.
@@ -30,8 +30,8 @@ Remove the lab's grant after testing. No test prompts for access or changes syst
 - The host and both payloads use the same Swift toolchain and a shared copy of ZenKit at
   `ecd4b0d5fe8db76eda55b4eb88c61ca8e301ee9b`. The lab compiles its own bridge alongside
   ZenModule and its own entry point alongside the unmodified AltTabModule sources.
-- Build 1 uses [9ecab47](https://github.com/thezensuite/alt-tab-zen/commit/9ecab47992a750da97ab78aad7a7acd95b06619d).
-  Build 2 uses [538c54a](https://github.com/thezensuite/alt-tab-zen/commit/538c54a28e222d8baa1facd29f092573a2517aa6).
+- Build 1 uses [9ecab47](https://github.com/thezensuite/switch-zen/commit/9ecab47992a750da97ab78aad7a7acd95b06619d).
+  Build 2 uses [538c54a](https://github.com/thezensuite/switch-zen/commit/538c54a28e222d8baa1facd29f092573a2517aa6).
   These are lab build numbers. Build 2 calls the new window list layout on twelve synthetic items and expects seven visible slots.
 - A loopback HTTP server supplies a signed manifest and the requested library. A fresh Ed25519 test key
   signs the fixture manifests in memory. Only its public key is embedded in the host. The host checks
