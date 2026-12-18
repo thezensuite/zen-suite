@@ -19,6 +19,16 @@ enum PluginError: LocalizedError {
     }
 }
 
+extension Utility {
+    var repo: String {
+        switch self {
+        case .switcher: return "alt-tab-zen"
+        case .bar: return "bar-zen"
+        case .clipboard: return "cmd-v-zen"
+        }
+    }
+}
+
 struct PluginRelease: Codable, Equatable {
     let name: String
     let version: String
@@ -26,6 +36,7 @@ struct PluginRelease: Codable, Equatable {
     let api: Int
 
     var file: String { "\(name)-\(version)-\(sha256.prefix(16)).dylib" }
+    var asset: String { "\(name)-\(version)-plugin-v1-arm64.dylib" }
     var identifier: String { "com.thezensuite.ZenSuite.plugin.\(name).api\(api).v\(version)" }
     var components: [Int] { version.split(separator: ".").compactMap { Int($0) } }
 
@@ -72,12 +83,11 @@ struct PluginSource {
         }
         guard let team = info["ZenPluginTeam"] as? String,
               team.range(of: "^[A-Z0-9]{10}$", options: .regularExpression) != nil else { throw PluginError.invalid }
-        return Self(base: URL(string: "https://github.com/thezensuite/zen-suite/releases/download/plugins-v1-arm64/")!,
+        return Self(base: URL(string: "https://github.com/thezensuite/")!,
                     team: team, localHash: nil)
     }
 
-    private func fetch(_ file: String, limit: Int) async throws -> Data {
-        let url = base.appendingPathComponent(file)
+    private func fetch(_ url: URL, limit: Int) async throws -> Data {
         if base.isFileURL {
             let bytes = try Data(contentsOf: url)
             guard bytes.count <= limit else { throw PluginError.invalid }
@@ -102,14 +112,55 @@ struct PluginSource {
     }
 
     func catalog() async throws -> PluginCatalog {
-        let data = try await fetch("catalog.json", limit: 64 * 1024)
+        let data = try await fetch(base.appendingPathComponent("catalog.json"), limit: 64 * 1024)
         if let localHash, pluginHash(data) != localHash { throw PluginError.invalid }
         return try JSONDecoder().decode(PluginCatalog.self, from: data)
     }
 
+    // A new standalone version may still be waiting for its plugin. Select
+    // the newest compatible, fully uploaded asset without trusting arbitrary URLs.
+    static func select(_ data: Data, for utility: Utility) throws -> PluginRelease {
+        struct Asset: Decodable {
+            let name: String
+            let state: String
+            let digest: String?
+        }
+        struct Release: Decodable {
+            let draft: Bool
+            let prerelease: Bool
+            let tag_name: String
+            let assets: [Asset]
+        }
+        let items = try JSONDecoder().decode([Release].self, from: data)
+        var best: PluginRelease?
+        for item in items where !item.draft && !item.prerelease && item.tag_name.hasPrefix("v") {
+            let version = String(item.tag_name.dropFirst())
+            for asset in item.assets where asset.state == "uploaded" {
+                guard let digest = asset.digest, digest.hasPrefix("sha256:") else { continue }
+                let candidate = PluginRelease(name: utility.rawValue, version: version,
+                                              sha256: String(digest.dropFirst(7)), api: 1)
+                guard candidate.asset == asset.name else { continue }
+                try candidate.check(utility)
+                if best.map({ candidate.newer(than: $0) }) ?? true { best = candidate }
+            }
+        }
+        guard let best else { throw PluginError.missing }
+        return best
+    }
+
+    func latest(for utility: Utility) async throws -> PluginRelease {
+        if localHash != nil || base.host != "github.com" {
+            return try await catalog().release(for: utility)
+        }
+        let url = URL(string: "https://api.github.com/repos/thezensuite/\(utility.repo)/releases?per_page=15")!
+        return try Self.select(await fetch(url, limit: 1024 * 1024), for: utility)
+    }
+
     func download(_ release: PluginRelease, for utility: Utility) async throws -> Data {
         try release.check(utility)
-        return try await fetch(release.file, limit: 24 * 1024 * 1024)
+        let path = base.host == "github.com"
+            ? "\(utility.repo)/releases/download/v\(release.version)/\(release.asset)" : release.file
+        return try await fetch(base.appendingPathComponent(path), limit: 24 * 1024 * 1024)
     }
 
     func validate(_ url: URL, _ release: PluginRelease, for utility: Utility) throws {

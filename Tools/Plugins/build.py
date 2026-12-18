@@ -13,8 +13,6 @@ ROOT = Path(__file__).resolve().parents[2]
 PLUGINS = json.loads(Path(__file__).with_name("plugins.json").read_text())
 PINS = {p["identity"]: p["state"]["revision"] for p in json.loads((ROOT / "Package.resolved").read_text())["pins"]}
 CHECKOUTS = ROOT / ".build/checkouts"
-IDENTITY = os.environ.get("SIGN_IDENTITY", "-")
-RELEASE = os.environ.get("ZEN_DISTRIBUTION") == "1"
 
 
 def run(*args):
@@ -22,10 +20,7 @@ def run(*args):
 
 
 def sign(path, *options):
-    args = ["--force", "--sign", IDENTITY, *options]
-    if IDENTITY != "-":
-        args.extend(["--options", "runtime", "--timestamp" if RELEASE else "--timestamp=none"])
-    run("codesign", *args, path)
+    run("codesign", "--force", "--sign", "-", *options, path)
     run("codesign", "--verify", "--strict", path)
 
 
@@ -50,16 +45,6 @@ class Build:
         self.libs = ["-framework", "AppKit"]
 
     def runtime(self):
-        if RELEASE and (IDENTITY == "-" or platform.machine() != "arm64"):
-            raise ValueError("Distribution requires a Developer ID identity on Apple Silicon")
-        sparkle = self.fw / "Sparkle.framework"
-        if IDENTITY != "-":
-            version = sparkle / "Versions/Current"
-            sign(version / "XPCServices/Installer.xpc")
-            sign(version / "XPCServices/Downloader.xpc", "--preserve-metadata=entitlements")
-            sign(version / "Autoupdate")
-            sign(version / "Updater.app")
-            sign(sparkle)
         for name in ("ZenCompatibility", "ZenSystem", "ZenUI", "ZenModule"):
             lib = self.fw / f"lib{name}.dylib"
             run("swiftc", *self.flags, *self.libs, "-O", "-emit-library", "-emit-module",
@@ -120,14 +105,12 @@ import ZenUI
         info = self.app / "Contents/Info.plist"
         plist = plistlib.loads(info.read_bytes())
         catalog = self.feed / "catalog.json"
-        if IDENTITY != "-":
-            sig = subprocess.check_output(["codesign", "-dv", self.fw / "libZenModule.dylib"],
-                                          stderr=subprocess.STDOUT, text=True)
-            plist["ZenPluginTeam"] = re.search(r"TeamIdentifier=([A-Z0-9]{10})", sig)[1]
-        if not RELEASE:
-            plist.update(SUPublicEDKey="", SUAutomaticallyUpdate=False, SUEnableAutomaticChecks=False)
+        plist.update(SUPublicEDKey="", SUAutomaticallyUpdate=False, SUEnableAutomaticChecks=False)
+        if catalog.exists():
             (self.app / "Contents/Resources/PreviewCatalog.json").write_bytes(catalog.read_bytes())
             plist["ZenPreviewCatalog"] = hashlib.sha256(catalog.read_bytes()).hexdigest()
+        else:
+            plist["ZenPluginTeam"] = "QV4XXX873U"
         info.write_bytes(plistlib.dumps(plist))
         src = ROOT / "Sources"
         sources = [p for folder in ["App", "Features", "Plugins"] for p in swift_sources(src / folder)]
@@ -140,6 +123,9 @@ import ZenUI
 if __name__ == "__main__":
     build = Build(Path(sys.argv[1]).resolve())
     build.runtime()
-    plugins = [build.plugin(name, CHECKOUTS / spec["repo"], spec["version"]) for name, spec in PLUGINS.items()]
-    (build.feed / "catalog.json").write_text(json.dumps(dict(plugins=plugins), indent=2) + "\n")
+    # Used exclusively by the utility repository, against its own checked-out release.
+    if os.environ.get("ZEN_PLUGIN_SOURCE"):
+        plugin = build.plugin(os.environ["ZEN_PRODUCT"], Path(os.environ["ZEN_PLUGIN_SOURCE"]).resolve(),
+                              os.environ["ZEN_VERSION"])
+        (build.feed / "catalog.json").write_text(json.dumps(dict(plugins=[plugin])) + "\n")
     build.host()

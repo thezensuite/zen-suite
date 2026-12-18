@@ -19,17 +19,7 @@ install -m 0644 LICENSE "$app/Contents/Resources/LICENSE.txt"
 install -m 0644 NOTICE "$app/Contents/Resources/NOTICE.txt"
 res="$app/Contents/Resources"
 cp Resources/SuiteTemplate*.png "$res/"
-# The embedded BarZen session asks ZenStatusMenu for MenuBarTemplate by name.
-cp .build/checkouts/bar-zen/Resources/MenuBarTemplate*.png "$res/"
-for spec in alt-tab-zen:AltTabZen bar-zen:BarZen cmd-v-zen:CmdVZen; do
-    checkout=".build/checkouts/${spec%:*}"
-    product="${spec#*:}"
-    cp "$checkout/NOTICE" "$res/$product-NOTICE.txt"
-    sips -Z 128 "$checkout/Resources/AppIcon.png" --out "$res/$product.png" >/dev/null
-    for suffix in '' '@2x'; do
-        cp "$checkout/Resources/MenuBarTemplate$suffix.png" "$res/${product}Template$suffix.png"
-    done
-done
+cp Resources/Utilities/* "$res/"
 for s in 16 32 128 256 512; do
     sips -z "$s" "$s" Resources/AppIcon.png --out "$stage/AppIcon.iconset/icon_${s}x${s}.png" >/dev/null
     sips -z "$((s*2))" "$((s*2))" Resources/AppIcon.png --out "$stage/AppIcon.iconset/icon_${s}x${s}@2x.png" >/dev/null
@@ -38,9 +28,6 @@ iconutil -c icns "$stage/AppIcon.iconset" -o "$app/Contents/Resources/AppIcon.ic
 chmod u+w "$res"/*.png "$res"/*.txt
 xattr -cr "$app"
 python3 -B Tools/Plugins/build.py "$stage"
-if [[ ${ZEN_DISTRIBUTION:-0} != 1 ]]; then
-    ditto "$stage/PluginFeed" "$stage/image/PluginFeed"
-fi
 codesign --verify --deep --strict "$app"
 ln -s /Applications "$stage/image/Applications"
 version=$(plutil -extract CFBundleShortVersionString raw Info.plist)

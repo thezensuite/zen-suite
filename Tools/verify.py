@@ -18,16 +18,13 @@ assert app["sparkleSigningAccount"] == app["bundleID"]
 assert "GPL-3.0-only" in info["NSHumanReadableCopyright"]
 assert "GPL-3.0-only" in (root / "NOTICE").read_text()
 pins = {pin["identity"]: pin for pin in json.loads((root / "Package.resolved").read_text())["pins"]}
-assert set(pins) == {"alt-tab-zen", "bar-zen", "cmd-v-zen", "zen-kit"}
+assert set(pins) == {"zen-kit"}
 manifest = (root / "Package.swift").read_text()
 for slug, pin in pins.items():
     url = f"https://github.com/thezensuite/{slug}.git"
     assert pin["location"] == url
     revision = pin["state"]["revision"]
     assert len(revision) == 40 and f'url: "{url}", revision: "{revision}"' in manifest
-    if slug != "zen-kit":
-        module = root / ".build" / "checkouts" / slug / "Package.swift"
-        assert pins["zen-kit"]["state"]["revision"] in module.read_text(), slug
 for name, size in (("AppIcon", 1024), ("SuiteTemplate", 18), ("SuiteTemplate@2x", 36)):
     data = (root / "Resources" / (name + ".png")).read_bytes()
     assert struct.unpack(">II", data[16:24]) == (size, size)

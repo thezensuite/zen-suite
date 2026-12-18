@@ -60,7 +60,6 @@ final class Suite: ObservableObject {
     @Published var automatic: Bool {
         didSet { defaults.set(automatic, forKey: "automaticPlugins") }
     }
-    private var timer: Task<Void, Never>?
     private var closing = false
     var refreshIcons: (() -> Void)?
 
@@ -115,7 +114,7 @@ final class Suite: ObservableObject {
             if app == .bar && ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 15 {
                 throw PluginError.unsupported
             }
-            let entry = try await store.source.catalog().release(for: app)
+            let entry = try await store.source.latest(for: app)
             let data = try await store.source.download(entry, for: app)
             guard !closing else { return }
             try store.install(data, release: entry, for: app)
@@ -136,27 +135,23 @@ final class Suite: ObservableObject {
         guard let store, !closing, !checking, !added.isEmpty else { return }
         checking = true
         defer { checking = false }
-        do {
-            let catalog = try await store.source.catalog()
-            var failed = false
-            for app in myApps where !busy.contains(app) && !stopping.contains(app) {
-                guard !closing else { return }
-                do {
-                    let entry = try catalog.release(for: app)
-                    let state = store.receipt(app)
-                    if let installed = state.pending ?? state.current, !entry.newer(than: installed) { continue }
-                    busy.insert(app)
-                    defer { busy.remove(app) }
-                    let data = try await store.source.download(entry, for: app)
-                    guard !closing, added.contains(app) else { return }
-                    try store.install(data, release: entry, for: app)
-                    updates.insert(app)
-                } catch { failed = true }
-            }
-            updates = Set(myApps.filter { store.receipt($0).pending != nil })
-            updateMessage = failed ? "Some updates failed. Try again later." :
-                (updates.isEmpty ? "Apps are up to date." : "Restart Zen Suite to apply updates.")
-        } catch { updateMessage = "Couldn’t check for updates. Try again later." }
+        var failed = false
+        for app in myApps where !busy.contains(app) && !stopping.contains(app) {
+            guard !closing else { return }
+            busy.insert(app)
+            defer { busy.remove(app) }
+            do {
+                let entry = try await store.source.latest(for: app)
+                let state = store.receipt(app)
+                if let installed = state.pending ?? state.current, !entry.newer(than: installed) { continue }
+                let data = try await store.source.download(entry, for: app)
+                guard !closing, added.contains(app) else { return }
+                try store.install(data, release: entry, for: app)
+            } catch { failed = true }
+        }
+        updates = Set(myApps.filter { store.receipt($0).pending != nil })
+        updateMessage = failed ? "Some updates failed. Try again later." :
+            (updates.isEmpty ? "Apps are up to date." : "Restart Zen Suite to apply updates.")
     }
 
     private func register(_ utility: Utility) {
@@ -189,13 +184,8 @@ final class Suite: ObservableObject {
             if store != nil && version(utility) == nil { retry(utility) }
             else { enable(utility) }
         }
-        if store != nil {
-            timer = Task { [weak self] in
-                while !Task.isCancelled {
-                    if self?.automatic == true { await self?.checkUpdates() }
-                    do { try await Task.sleep(for: .seconds(6 * 3600)) } catch { return }
-                }
-            }
+        if store != nil && automatic {
+            Task { [weak self] in await self?.checkUpdates() }
         }
     }
 
@@ -246,7 +236,6 @@ final class Suite: ObservableObject {
 
     func shutdown() async {
         closing = true
-        timer?.cancel()
         destination = .suite
         await host.shutdown()
         active.removeAll()

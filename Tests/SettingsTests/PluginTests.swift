@@ -59,3 +59,19 @@ final class PluginTests: XCTestCase {
         XCTAssertNil(store.receipt(.switcher).pending)
     }
 }
+
+extension PluginTests {
+    func testNewestCompatiblePublishedAssetWhileStandaloneAdvances() throws {
+        func row(_ version: String, stable: Bool = true, ready: Bool = true) -> [String: Any] {
+            ["tag_name": "v" + version, "draft": false, "prerelease": !stable, "assets": [
+                ["name": entry(version).asset, "state": ready ? "uploaded" : "new",
+                 "digest": "sha256:" + pluginHash(payload)]
+            ]]
+        }
+        let rows = [row("1.2.3", ready: false), row("1.2.2"), row("2.0.0", stable: false), row("1.2.1")]
+        let data = try JSONSerialization.data(withJSONObject: rows)
+        XCTAssertEqual(try PluginSource.select(data, for: .switcher), entry("1.2.2"))
+        XCTAssertThrowsError(try PluginSource.select(data, for: .bar))
+        XCTAssertThrowsError(try PluginSource.select(Data("[]".utf8), for: .clipboard))
+    }
+}

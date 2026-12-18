@@ -20,11 +20,16 @@ extension SuiteApp {
             source = PluginSource(base: base, team: original.team, localHash: original.localHash)
         }
         let store = PluginStore(source: source, root: root)
-        let catalog = try await source.catalog()
+        var targets = Utility.allCases
+        if location != nil {
+            let catalog = try await source.catalog()
+            targets = catalog.plugins.compactMap { Utility(rawValue: $0.name) }
+            guard !targets.isEmpty, targets.count == catalog.plugins.count else { throw PluginError.invalid }
+        }
         let host = try ZenModuleHost(modules: Suite.modules(), services:
             ZenServices(previewLogin: .off, trusted: false, updates: .unavailable), namespace: UUID().uuidString)
-        for app in Utility.allCases {
-            let entry = try catalog.release(for: app)
+        for app in targets {
+            let entry = try await source.latest(for: app)
             let data = try await source.download(entry, for: app)
             try store.install(data, release: entry, for: app)
             guard let slot = host.modules.first(where: { $0.id == app.id }) as? PluginSlot else {
@@ -35,7 +40,7 @@ extension SuiteApp {
                   store.receipt(app).current == entry, slot.checkView() else { throw PluginError.incompatible }
             print("\(app.rawValue) \(entry.version) installed, loaded, settings verified")
         }
-        for app in Utility.allCases {
+        for app in targets {
             try store.remove(app)
             guard store.receipt(app).current == nil else { throw PluginError.invalid }
         }

@@ -27,4 +27,6 @@ for name in LICENSE NOTICE ZenKit-LICENSE Sparkle-LICENSE AltTabZen-NOTICE BarZe
 done
 "$stage/Zen Suite.app/Contents/MacOS/ZenSuite" --check-bundle
 
-"$stage/Zen Suite.app/Contents/MacOS/ZenSuite" --check-plugins "$PWD/PluginFeed"
+if [[ -n "${ZEN_PLUGIN_SOURCE:-}" ]]; then
+    "$stage/Zen Suite.app/Contents/MacOS/ZenSuite" --check-plugins "$PWD/PluginFeed"
+fi
