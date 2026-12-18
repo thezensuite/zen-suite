@@ -7,6 +7,11 @@ struct UtilityIcon: View {
     var body: some View {
         if let icon = NSImage(named: utility.rawValue) {
             Image(nsImage: icon).resizable().interpolation(.high)
+        } else if !Utility.allCases.contains(utility) {
+            AsyncImage(url: URL(string: "https://thezensuite.com/assets/\(utility.repo)-icon.png")) { phase in
+                if let image = phase.image { image.resizable().interpolation(.high) }
+                else { Image(systemName: utility.symbol).resizable().scaledToFit().padding(5) }
+            }
         } else {
             Image(systemName: utility.symbol).resizable().scaledToFit().padding(5)
         }
@@ -106,7 +111,7 @@ struct SuiteSettings: View {
             Divider()
             switch suite.destination {
             case .discover:
-                discover
+                discover.task { await suite.refreshRegistry() }
             case .app(let feature):
                 VStack(spacing: 0) {
                     HStack {
@@ -115,7 +120,7 @@ struct SuiteSettings: View {
                         UtilitySwitch(suite: suite, utility: feature)
                     }.padding(.horizontal, 22).frame(height: 54)
                     Divider()
-                    if suite.active.contains(feature), let view = suite.host.settingsView(for: suite.moduleID(feature)) {
+                    if suite.active.contains(feature), let view = suite.owner(feature).settingsView(for: suite.moduleID(feature)) {
                         view.id(feature.id)
                     } else {
                         Spacer()
@@ -172,7 +177,7 @@ struct SuiteSettings: View {
             }.padding(.horizontal, 22).padding(.top, 24)
             Form {
                 Section {
-                    ForEach(Utility.allCases) { utility in
+                    ForEach(suite.available) { utility in
                         VStack(alignment: .leading) {
                             HStack(spacing: 12) {
                                 UtilityIcon(utility: utility).frame(width: 50, height: 50)
@@ -181,7 +186,9 @@ struct SuiteSettings: View {
                                     ZenHint(utility.summary)
                                 }
                                 Spacer(minLength: 0)
-                                if suite.busy.contains(utility) {
+                                if utility.minimumOS > ProcessInfo.processInfo.operatingSystemVersion.majorVersion {
+                                    Text("macOS \(utility.minimumOS)+").foregroundStyle(.secondary)
+                                } else if suite.busy.contains(utility) {
                                     ProgressView().controlSize(.small).accessibilityLabel("Downloading")
                                 } else if suite.errors[utility] != nil && !suite.active.contains(utility) {
                                     Button("Retry") { suite.retry(utility) }
@@ -204,7 +211,7 @@ struct SuiteSettings: View {
             }.formStyle(.grouped).scrollContentBackground(.hidden)
             Divider()
             HStack {
-                Text("\(suite.added.count) of \(Utility.allCases.count) added").foregroundStyle(.secondary)
+                Text("\(suite.added.count) of \(suite.available.count) added").foregroundStyle(.secondary)
                 Spacer()
                 Button("My Apps") { suite.destination = .suite }
                     .disabled(suite.added.isEmpty)

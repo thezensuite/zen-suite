@@ -16,7 +16,7 @@ The app loads each utility in the same process using [ZenKit](https://github.com
 3. Click the moon to use your apps. Turn a switch off to stop an app and keep it in **My Apps**. Choose **Add Apps…** to return to Discover.
 4. Open **Zen Suite → My Apps** and choose **… → Remove from My Apps** to stop an app and remove its downloaded module. Its preferences and data stay on this Mac. Add it again to resume with those settings.
 
-Zen Suite checks for plugin updates on launch when automatic updates are enabled. You can also check manually in My Apps. Restart to apply updates. BarZen requires macOS 15 or later.
+Discover loads compatible apps from the [Plugin Registry](https://thezensuite.com/api/plugins). Downloads come directly from each app’s GitHub release. Zen Suite checks for plugin updates on launch when automatic updates are enabled. You can also check manually in My Apps. Restart to apply updates. BarZen requires macOS 15 or later.
 
 Earlier previews keep previously enabled apps, apps you switched off and apps with a saved menu shortcut. Their on/off states are preserved.
 Select an added app in the sidebar to configure it. Right-click the moon for quick actions, Settings and Quit.

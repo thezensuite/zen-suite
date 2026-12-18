@@ -2,32 +2,6 @@ import SwiftUI
 import ZenModule
 import ZenSystem
 
-enum Utility: String, CaseIterable, Identifiable {
-    case switcher = "AltTabZen", bar = "BarZen", clipboard = "CmdVZen"
-    var id: String { "com.thezensuite." + rawValue }
-    var action: String {
-        switch self {
-        case .switcher: return "Search apps and windows"
-        case .bar: return "Open hidden menu items"
-        case .clipboard: return "Open clipboard history"
-        }
-    }
-    var summary: String {
-        switch self {
-        case .switcher: return "Switch between apps and find specific windows."
-        case .bar: return "Choose which menu bar icons stay in sight."
-        case .clipboard: return "Search and pin copies. Recording starts off."
-        }
-    }
-    var symbol: String {
-        switch self {
-        case .switcher: return "macwindow.on.rectangle"
-        case .bar: return "menubar.rectangle"
-        case .clipboard: return "doc.on.doc"
-        }
-    }
-}
-
 enum Destination: Equatable {
     case suite, discover, app(Utility)
 }
@@ -37,6 +11,14 @@ final class Suite: ObservableObject {
     static func modules() -> [any ZenModule] { Utility.allCases.map(PluginSlot.init) }
 
     let host: ZenModuleHost
+    @Published private(set) var available = Utility.allCases
+    private var registry: PluginRegistry?
+    private var extensions = [Utility: ZenModuleHost]()
+    private var refreshing: Task<Void, Never>?
+    private var refreshedAt: Date?
+    var openSettings: ((Utility) -> Void)?
+    func owner(_ app: Utility) -> ZenModuleHost { extensions[app] ?? host }
+
     let defaults: UserDefaults
     let moduleID: (Utility) -> String
     @Published private(set) var active = Set<Utility>()
@@ -44,8 +26,8 @@ final class Suite: ObservableObject {
     @Published private(set) var errors = [Utility: String]()
     @Published var destination: Destination = .suite
     @Published private(set) var added: Set<Utility>
-    var myApps: [Utility] { Utility.allCases.filter(added.contains) }
-    var canAdd: Bool { added.count < Utility.allCases.count }
+    var myApps: [Utility] { available.filter(added.contains) }
+    var canAdd: Bool { added.count < available.count }
     @Published var hideSuite: Bool {
         didSet { defaults.set(hideSuite, forKey: "hideSuite") }
     }
@@ -71,18 +53,90 @@ final class Suite: ObservableObject {
         self.defaults = defaults
         hideSuite = defaults.bool(forKey: "hideSuite")
         let ids = defaults.stringArray(forKey: "menuItems") ?? []
+        var choices = Utility.allCases
+        if store?.source.usesRegistry == true, let data = defaults.data(forKey: "registryV1"),
+           let saved = try? PluginRegistry.parse(data) {
+            registry = saved
+            choices = saved.plugins.map(\.app)
+            choices += Utility.allCases.filter { !choices.contains($0) }
+        }
         let restored: Set<Utility>
         if let saved = defaults.stringArray(forKey: "myApps") {
-            restored = Set(Utility.allCases.filter { saved.contains($0.id) })
+            restored = Set(choices.filter { saved.contains($0.id) })
         } else {
             // Earlier builds wrote a Boolean only after a successful first activation.
             // A saved false means previously used and currently switched off.
-            restored = Set(Utility.allCases.filter {
+            restored = Set(choices.filter {
                 defaults.object(forKey: $0.id) != nil || ids.contains($0.id)
             })
         }
+        available = choices
         added = restored
         shortcuts = Set(restored.filter { ids.contains($0.id) && $0 != .bar })
+        for app in choices where !Utility.allCases.contains(app) {
+            try? registerSlot(app)
+        }
+    }
+
+    // ZenKit hosts have an immutable module list. Additional hosts share the original
+    // services and namespace while retaining independent module leases and sessions.
+    private func registerSlot(_ app: Utility) throws {
+        guard !Utility.allCases.contains(app), extensions[app] == nil else { return }
+        extensions[app] = try ZenModuleHost(modules: [PluginSlot(app)], services: host.services) {
+            [weak self] _ in self?.openSettings?(app)
+        }
+    }
+
+    func apply(_ incoming: PluginRegistry) throws {
+        var items = incoming.plugins
+        for prior in registry?.plugins ?? [] {
+            if let match = incoming.entry(prior.app) {
+                guard match.release == prior.release || match.release.newer(than: prior.release) else {
+                    throw PluginError.older
+                }
+            } else if added.contains(prior.app) {
+                items.append(prior)
+            }
+        }
+        let data = try JSONEncoder().encode(PluginRegistry(schema: 1, plugins: items))
+        let checked = try PluginRegistry.parse(data)
+        for entry in checked.plugins { try registerSlot(entry.app) }
+        registry = checked
+        defaults.set(data, forKey: "registryV1")
+        available = checked.plugins.map(\.app) + Utility.allCases.filter { checked.entry($0) == nil && added.contains($0) }
+    }
+
+    func refreshRegistry(force: Bool = false) async {
+        guard !closing, let source = store?.source, source.usesRegistry else { return }
+        if !force, let date = refreshedAt, Date().timeIntervalSince(date) < 10 { return }
+        if let pending = refreshing {
+            await pending.value
+            return
+        }
+        let task = Task { [weak self] in
+            do {
+                let result = try await source.registry()
+                guard let self, !self.closing else { return }
+                try self.apply(result)
+                self.refreshedAt = Date()
+            } catch {
+                // Retain the validated offline catalog and installed modules.
+                self?.refreshedAt = nil
+            }
+        }
+        refreshing = task
+        await task.value
+        refreshing = nil
+    }
+
+    private func latest(_ app: Utility, store: PluginStore) async throws -> PluginRelease {
+        if store.source.usesRegistry, let entry = registry?.entry(app) {
+            guard entry.minimumOS <= ProcessInfo.processInfo.operatingSystemVersion.majorVersion else {
+                throw PluginError.unsupported(entry.minimumOS)
+            }
+            return entry.release
+        }
+        return try await store.source.latest(for: app)
     }
 
     private func saveApps() {
@@ -90,7 +144,7 @@ final class Suite: ObservableObject {
     }
 
     private func slot(_ app: Utility) -> PluginSlot? {
-        host.modules.first { $0.id == app.id } as? PluginSlot
+        owner(app).modules.first { $0.id == app.id } as? PluginSlot
     }
 
     func version(_ app: Utility) -> String? {
@@ -111,10 +165,11 @@ final class Suite: ObservableObject {
         defer { busy.remove(app) }
         guard let store else { return }
         do {
-            if app == .bar && ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 15 {
-                throw PluginError.unsupported
+            if ProcessInfo.processInfo.operatingSystemVersion.majorVersion < app.minimumOS {
+                throw PluginError.unsupported(app.minimumOS)
             }
-            let entry = try await store.source.latest(for: app)
+            await refreshRegistry()
+            let entry = try await latest(app, store: store)
             let data = try await store.source.download(entry, for: app)
             guard !closing else { return }
             try store.install(data, release: entry, for: app)
@@ -135,13 +190,14 @@ final class Suite: ObservableObject {
         guard let store, !closing, !checking, !added.isEmpty else { return }
         checking = true
         defer { checking = false }
-        var failed = false
+        await refreshRegistry(force: true)
+        var failed = store.source.usesRegistry && refreshedAt == nil
         for app in myApps where !busy.contains(app) && !stopping.contains(app) {
             guard !closing else { return }
             busy.insert(app)
             defer { busy.remove(app) }
             do {
-                let entry = try await store.source.latest(for: app)
+                let entry = try await latest(app, store: store)
                 let state = store.receipt(app)
                 if let installed = state.pending ?? state.current, !entry.newer(than: installed) { continue }
                 let data = try await store.source.download(entry, for: app)
@@ -184,20 +240,25 @@ final class Suite: ObservableObject {
             if store != nil && version(utility) == nil { retry(utility) }
             else { enable(utility) }
         }
-        if store != nil && automatic {
-            Task { [weak self] in await self?.checkUpdates() }
+        if store != nil {
+            Task { [weak self] in
+                guard let self else { return }
+                if automatic && !added.isEmpty { await checkUpdates() }
+                else { await refreshRegistry() }
+            }
         }
     }
 
     func enable(_ utility: Utility) {
         guard !closing, added.contains(utility), !stopping.contains(utility), !active.contains(utility) else { return }
         do {
+            if store != nil && !Utility.allCases.contains(utility) { try registerSlot(utility) }
             if let slot = slot(utility) {
                 guard let store else { throw PluginError.missing }
                 try store.load(utility, into: slot)
                 if store.receipt(utility).pending == nil { updates.remove(utility) }
             }
-            try host.enable(moduleID(utility))
+            try owner(utility).enable(moduleID(utility))
             active.insert(utility)
             errors[utility] = nil
             defaults.set(true, forKey: utility.id)
@@ -218,7 +279,7 @@ final class Suite: ObservableObject {
         defaults.set(false, forKey: utility.id)
         await Task.yield()
         do {
-            try await host.disable(moduleID(utility))
+            try await owner(utility).disable(moduleID(utility))
             active.remove(utility)
             errors[utility] = nil
             refreshIcons?()
@@ -230,13 +291,15 @@ final class Suite: ObservableObject {
 
     func present(_ utility: Utility) {
         if !closing && active.contains(utility) && !stopping.contains(utility) {
-            host.present(moduleID(utility))
+            owner(utility).present(moduleID(utility))
         }
     }
 
     func shutdown() async {
         closing = true
         destination = .suite
+        refreshing?.cancel()
+        for other in extensions.values { await other.shutdown() }
         await host.shutdown()
         active.removeAll()
     }

@@ -71,6 +71,7 @@ public final class SuiteApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.show(.app(app))
             }
             suite = Suite(host: host, defaults: .standard, store: try PluginStore.live())
+            suite.openSettings = { [weak self] app in self?.show(.app(app)) }
             suite.refreshIcons = { [weak self] in self?.reconcileIcons() }
             suite.start()
             reconcileIcons()
@@ -104,7 +105,7 @@ public final class SuiteApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         } else if mainItem == nil {
             mainItem = statusItem("Zen Suite", asset: "SuiteTemplate", symbol: "moon.fill")
         }
-        for utility in Utility.allCases where utility != .bar {
+        for utility in suite.available where utility != .bar {
             if suite.active.contains(utility) && suite.shortcuts.contains(utility) {
                 if extras[utility] == nil {
                     extras[utility] = statusItem(utility.rawValue, asset: utility.rawValue + "Template", symbol: utility.symbol)
@@ -120,7 +121,7 @@ public final class SuiteApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if ZenStatusMenu.isSecondaryClick(NSApp.currentEvent) {
             dismiss()
             let menu = NSMenu()
-            for feature in Utility.allCases where suite.active.contains(feature) {
+            for feature in suite.available where suite.active.contains(feature) {
                 let action = menu.addItem(withTitle: feature.action, action: #selector(openFeature), keyEquivalent: "")
                 action.target = self
                 action.representedObject = feature
