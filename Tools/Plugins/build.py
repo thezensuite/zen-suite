@@ -71,7 +71,8 @@ class Build:
         preview = {
             "AltTabZen": "Controller(preview: services).settingsView()",
             "BarZen": "BarSettings(model: Manager(preview: services))",
-            "CmdVZen": "Settings(model: Model(defaults: nil, demo: true), services: services)"
+            "CmdVZen": "Settings(model: Model(defaults: nil, demo: true), services: services)",
+            "LayoutZen": "ProductSettings(model: Model(), services: services)"
         }[name]
         entry = work / "Entry.swift"
         entry.write_text(f'''import ZenModule

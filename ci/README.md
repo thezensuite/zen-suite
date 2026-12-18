@@ -2,13 +2,13 @@
 
 ## Release ownership
 
-The first two lanes run independently in each of the three utility repositories.
+The first two lanes run independently in each utility repository.
 The third runs in the Zen Suite repository. Solid arrows show execution or
 downloads. Dotted arrows show pinned inputs and notifications.
 
 ```mermaid
 flowchart TB
-    subgraph A["alt-tab-zen · bar-zen · cmd-v-zen — each owns its release"]
+    subgraph A["alt-tab-zen · bar-zen · cmd-v-zen · layout-zen"]
       direction LR
       PR["Utility PR"] --> CI["App CI and protected main"]
       CI --> D["Rehearse, sign and notarize"]
@@ -67,7 +67,12 @@ token or changes to standalone release triggers are needed.
   **Release Zen Suite** on main after registration. Rehearsal defaults to on.
   Disable rehearsal to publish after all checks pass. A previously published SHA
   is a no-op. Build numbers sort by major, minor and patch.
-- In each utility, **Zen Suite plugin** listens for its original build workflow
+- LayoutZen uses a read-only release listener and runs **Zen Suite plugin**
+  on protected main. The SDK rechecks the stable release SHA against the
+  listener, tag and main. The Apple envelope opens only in the release job.
+  The standalone DMG, checksum and signed appcast stay untouched. LayoutZen
+  is discovered through the registry, outside the built-in fallback list.
+- In the original three utilities, **Zen Suite plugin** listens for its original build workflow
   to complete, checks the publication job and matches the public tag to its SHA.
   Rehearsal and PR runs cannot attach files. A manual dispatch on main backfills
   the current stable release. The job never overwrites an asset.

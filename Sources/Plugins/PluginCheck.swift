@@ -28,7 +28,12 @@ extension SuiteApp {
             targets = remote.plugins.map(\.app)
         } else if location != nil {
             let catalog = try await source.catalog()
-            targets = catalog.plugins.compactMap { entry in Utility.allCases.first { $0.rawValue == entry.name } }
+            // Extra SDK smoke targets do not become offline defaults in Discover.
+            let supported = Utility.allCases + [
+                Utility(rawValue: "LayoutZen", repo: "layout-zen", summary: "Arrange windows.",
+                        action: "Show layouts", symbol: "rectangle.split.2x1", minimumOS: 14)
+            ]
+            targets = catalog.plugins.compactMap { entry in supported.first { $0.rawValue == entry.name } }
             guard !targets.isEmpty, targets.count == catalog.plugins.count else { throw PluginError.invalid }
         }
         let host = try ZenModuleHost(modules: targets.map(PluginSlot.init), services:

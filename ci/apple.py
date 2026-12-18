@@ -30,19 +30,31 @@ def credentials(env, tool):
     return values
 
 
+def signing_args(env):
+    repo = env.get("GITHUB_REPOSITORY")
+    identity = env.get("GITHUB_REPOSITORY_ID")
+    if (env.get("GITHUB_REF") != "refs/heads/main" or env.get("RUNNER_ENVIRONMENT") != "github-hosted"
+            or env.get("GITHUB_REF_PROTECTED") != "true"):
+        raise ValueError("Untrusted release context")
+    if (repo, identity) == ("thezensuite/zen-suite", "1500789997") and not env.get("ZEN_PRODUCT"):
+        return ["ci/sign.sh"]
+    if ((repo, identity) == ("thezensuite/layout-zen", "1500855103")
+            and env.get("ZEN_PRODUCT") == "LayoutZen"
+            and env.get("GITHUB_WORKFLOW_REF") == repo + "/.github/workflows/plugin.yml@refs/heads/main"):
+        return ["ci/sign.sh", "plugin"]
+    raise ValueError("Unexpected signing target")
+
+
 def main():
     env = dict(os.environ)
-    if (env.get("GITHUB_REF") != "refs/heads/main" or env.get("RUNNER_ENVIRONMENT") != "github-hosted"
-            or env.get("GITHUB_REPOSITORY") != "thezensuite/zen-suite" or
-            env.get("GITHUB_REPOSITORY_ID") != "1500789997" or env.get("GITHUB_REF_PROTECTED") != "true"):
-        raise ValueError("Untrusted release context")
+    args = signing_args(env)
     values = credentials(env, Path(env["RUNNER_TEMP"]) / "open-apple")
     env.pop(KEY, None)
     env.pop(BOX, None)
     for value in values.values():
         print("::add-mask::" + value.replace("%", "%25"), flush=True)
     env.update(values)
-    os.execve("ci/sign.sh", ["ci/sign.sh"], env)
+    os.execve(args[0], args, env)
 
 
 if __name__ == "__main__":
