@@ -1,0 +1,212 @@
+name: Release Zen Suite
+on:
+  workflow_run:
+    workflows: [macOS]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      rehearse:
+        description: Verify signing and notarization without publishing
+        type: boolean
+        default: true
+
+permissions: {}
+concurrency:
+  group: suite-release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: >-
+      github.repository == 'thezensuite/zen-suite' && github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_sha == github.sha))
+    runs-on: ubuntu-latest
+    permissions: {contents: read, actions: read}
+    outputs:
+      needed: ${{ steps.plan.outputs.needed }}
+      plan: ${{ steps.plan.outputs.plan }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with: {persist-credentials: false}
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          status=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs?branch=main&event=push&head_sha=$GITHUB_SHA" --jq '.workflow_runs[0].conclusion')
+          if [[ "$status" != success ]]; then
+            echo "Waiting for successful main checks."
+            exit 0
+          fi
+          python3 -B ci/release.py plan
+
+  ready:
+    needs: plan
+    if: needs.plan.outputs.needed == 'true'
+    runs-on: ubuntu-latest
+    environment: release
+    outputs:
+      ready: ${{ steps.keys.outputs.ready }}
+    steps:
+      - id: keys
+        env:
+          READY: ${{ secrets.APPLE_P12_BASE64 != '' && secrets.APPLE_P12_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' && secrets.ASC_KEY_BASE64 != '' && secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER_ID != '' && secrets.SPARKLE_PRIVATE_KEY != '' }}
+        run: |
+          echo "ready=$READY" >> "$GITHUB_OUTPUT"
+          if [[ "$READY" != true ]]; then
+            echo "::warning::Release is pending registration of the seven release environment secrets."
+            echo "No release published. Complete the release environment setup." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  candidate:
+    needs: [plan, ready]
+    if: needs.ready.outputs.ready == 'true'
+    runs-on: macos-15
+    permissions: {contents: read}
+    outputs:
+      digest: ${{ steps.pack.outputs.digest }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with: {persist-credentials: false}
+      - name: Build the host with the pinned ZenKit runtime
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          ./build.sh
+          git diff --exit-code -- Package.resolved
+          ./Tools/check-package.sh
+      - id: pack
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/candidate/image"
+          ditto "dist/Zen Suite.app" "$RUNNER_TEMP/candidate/image/Zen Suite.app"
+          cd "$RUNNER_TEMP"
+          ditto -c -k candidate candidate.zip
+          echo "digest=$(shasum -a 256 candidate.zip | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - id: upload
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: candidate-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/candidate.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  sign:
+    needs: [plan, candidate]
+    environment: release
+    runs-on: macos-15
+    timeout-minutes: 120
+    permissions: {contents: read, actions: read}
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      digest: ${{ steps.pack.outputs.digest }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          artifact-ids: ${{ needs.candidate.outputs.artifact }}
+          github-token: ${{ github.token }}
+          merge-multiple: true
+          path: ${{ runner.temp }}
+      - name: Check candidate digest and pin signing tools
+        env:
+          DIGEST: ${{ needs.candidate.outputs.digest }}
+          PLAN: ${{ needs.plan.outputs.plan }}
+        run: |
+          set -euo pipefail
+          swiftc ci/verify.swift -o "$RUNNER_TEMP/verify"
+          cd "$RUNNER_TEMP"
+          test "$(shasum -a 256 candidate.zip | cut -d' ' -f1)" = "$DIGEST"
+          ditto -xk candidate.zip .
+          printf '%s' "$PLAN" > plan.json
+          curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' -o DeveloperIDG2CA.cer https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
+          echo 'f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a  DeveloperIDG2CA.cer' | shasum -a 256 -c -
+          curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' -o sparkle.zip https://github.com/sparkle-project/Sparkle/releases/download/2.11.0/Sparkle-for-Swift-Package-Manager.zip
+          echo 'f5328479d1cc4474e22ee872b4bba05f1db736490aedf9edfa50cf07f98a6c15  sparkle.zip' | shasum -a 256 -c -
+          ditto -xk sparkle.zip sparkle
+      - name: Configure production host metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: python3 -B ci/release.py prepare
+      - name: Sign and notarize changed artifacts
+        env:
+          APPLE_P12_BASE64: ${{ secrets.APPLE_P12_BASE64 }}
+          APPLE_P12_PASSWORD: ${{ secrets.APPLE_P12_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_BASE64: ${{ secrets.ASC_KEY_BASE64 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: ci/sign.sh
+      - name: Generate signed Sparkle feed
+        if: fromJSON(needs.plan.outputs.plan).host
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: ci/feed.sh
+      - id: pack
+        run: |
+          cd "$RUNNER_TEMP"
+          ditto -c -k final verified.zip
+          echo "digest=$(shasum -a 256 verified.zip | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - id: upload
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: verified-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/verified.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  smoke:
+    needs: [plan, sign]
+    runs-on: macos-15
+    permissions: {actions: read, contents: read}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          artifact-ids: ${{ needs.sign.outputs.artifact }}
+          github-token: ${{ github.token }}
+          merge-multiple: true
+          path: ${{ runner.temp }}
+      - name: Verify notarization, host and Sparkle signatures
+        env:
+          PLAN: ${{ needs.plan.outputs.plan }}
+          DIGEST: ${{ needs.sign.outputs.digest }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$PLAN" > "$RUNNER_TEMP/plan.json"
+          test "$(shasum -a 256 "$RUNNER_TEMP/verified.zip" | cut -d' ' -f1)" = "$DIGEST"
+          ditto -xk "$RUNNER_TEMP/verified.zip" "$RUNNER_TEMP/final"
+          ci/smoke.sh
+
+  publish:
+    if: github.event_name != 'workflow_dispatch' || !inputs.rehearse
+    needs: [plan, sign, smoke]
+    runs-on: ubuntu-latest
+    permissions: {actions: read, contents: write}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          artifact-ids: ${{ needs.sign.outputs.artifact }}
+          github-token: ${{ github.token }}
+          merge-multiple: true
+          path: ${{ runner.temp }}
+      - name: Promote the verified bytes only
+        env:
+          PLAN: ${{ needs.plan.outputs.plan }}
+          DIGEST: ${{ needs.sign.outputs.digest }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$PLAN" > "$RUNNER_TEMP/plan.json"
+          test "$(sha256sum "$RUNNER_TEMP/verified.zip" | cut -d' ' -f1)" = "$DIGEST"
+          unzip -q "$RUNNER_TEMP/verified.zip" -d "$RUNNER_TEMP/final"
+          python3 -B ci/release.py publish

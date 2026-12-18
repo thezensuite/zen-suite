@@ -1,0 +1,13 @@
+{
+  "product": "ZenSuite",
+  "module": "ZenSuiteModule",
+  "repository": "thezensuite/zen-suite",
+  "bundleID": "com.thezensuite.ZenSuite",
+  "primaryTab": "My Apps",
+  "secondaryTab": "Menu Bar",
+  "symbol": "Mark.svg",
+  "minimumSystem": "14.0",
+  "capabilities": ["login", "accessibility", "updates"],
+  "sparkleSigningAccount": "com.thezensuite.ZenSuite",
+  "shortcut": null
+}

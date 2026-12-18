@@ -1,0 +1,103 @@
+"""Run only in a standalone utility's repository. Never replace an existing asset."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess as sp
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+SPECS = json.loads((ROOT / "Tools/Plugins/plugins.json").read_text())
+REPO = os.environ["GITHUB_REPOSITORY"]
+PRODUCT, = [n for n, v in SPECS.items() if "thezensuite/" + v["repo"] == REPO]
+TMP = Path(os.environ["RUNNER_TEMP"])
+
+
+def require(value, message):
+    if not value:
+        raise ValueError(message)
+
+
+def api(route):
+    return json.loads(sp.check_output(["gh", "api", f"repos/{REPO}/{route}"]))
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def candidate():
+    require(os.environ["GITHUB_REF"] == "refs/heads/main", "Only main may deliver")
+    data = api("releases/latest")
+    tag = data["tag_name"]
+    require(re.fullmatch(r"v[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}", tag) and
+            not data["draft"] and not data["prerelease"] and not data.get("immutable") and
+            data["body"].startswith("Developer ID signed and notarized."), "Expected a stable signed release")
+    sha = data["target_commitish"]
+    require(re.fullmatch("[a-f0-9]{40}", sha) and api("commits/" + tag)["sha"] == sha, "Invalid tag target")
+    require(api(f"compare/{sha}...main")["status"] in ["identical", "ahead"], "Release outside main")
+    name = f"{PRODUCT}-{tag[1:]}-plugin-v1-arm64.dylib"
+    return dict(product=PRODUCT, version=tag[1:], sha=sha, asset=name, release=str(data["id"])), data["assets"]
+
+
+def plan():
+    if os.environ.get("GITHUB_EVENT_NAME") == "workflow_run":
+        event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["workflow_run"]
+        require(event["head_repository"]["full_name"] == REPO and event["path"] == ".github/workflows/build.yml"
+                and event["head_branch"] == "main" and event["event"] == "workflow_dispatch", "Unexpected run")
+        jobs = api(f"actions/runs/{event['id']}/jobs?per_page=100")["jobs"]
+        if not any(j["name"] == "deliver / publish" and j["conclusion"] == "success" for j in jobs):
+            return
+    item, assets = candidate()
+    if os.environ.get("GITHUB_EVENT_NAME") == "workflow_run" and event["head_sha"] != item["sha"]:
+        return
+    if any(a["name"] == item["asset"] for a in assets):
+        print("Plugin already exists. No assets changed.")
+        return
+    with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+        for key, value in item.items():
+            print(f"{key}={value}", file=out)
+
+
+def stage():
+    version = os.environ["ZEN_VERSION"]
+    path = ROOT / "dist/PluginFeed"
+    entry, = json.loads((path / "catalog.json").read_text())["plugins"]
+    file, = path.glob("*.dylib")
+    require(entry == dict(name=PRODUCT, version=version, api=1, sha256=digest(file)), "Unexpected artifact")
+    (TMP / "candidate.dylib").write_bytes(file.read_bytes())
+
+
+def smoke():
+    version = os.environ["ZEN_VERSION"]
+    binary = TMP / os.environ["ZEN_ASSET"]
+    sha = digest(binary)
+    entry = dict(name=PRODUCT, version=version, sha256=sha, api=1)
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        (folder / "catalog.json").write_text(json.dumps(dict(plugins=[entry])))
+        (folder / f"{PRODUCT}-{version}-{sha[:16]}.dylib").write_bytes(binary.read_bytes())
+        sp.run([ROOT / "dist/Zen Suite.app/Contents/MacOS/ZenSuite", "--check-plugins", folder], check=True)
+
+
+def publish():
+    item, assets = candidate()
+    require(item["asset"] == os.environ["ZEN_ASSET"] and item["release"] == os.environ["ZEN_RELEASE"] and
+            item["sha"] == os.environ["ZEN_SHA"], "Release moved")
+    require(not any(a["name"] == item["asset"] for a in assets), "Existing asset is immutable")
+    binary = TMP / item["asset"]
+    sha = os.environ["ZEN_DIGEST"]
+    require(digest(binary) == sha, "Artifact changed")
+    # No --clobber and no release or tag creation.
+    sp.run(["gh", "release", "upload", "v" + item["version"], binary, "-R", REPO], check=True)
+    after = api("releases/" + item["release"])["assets"]
+    response, = [a for a in after if a["name"] == binary.name]
+    require(response["digest"] == "sha256:" + sha and response["state"] == "uploaded", "Upload mismatch")
+    require({a["id"]: a["digest"] for a in assets}.items() <=
+            {a["id"]: a["digest"] for a in after}.items(), "Standalone asset changed")
+
+
+if __name__ == "__main__":
+    dict(plan=plan, stage=stage, smoke=smoke, publish=publish)[sys.argv[1]]()

@@ -1,0 +1,17 @@
+{
+  "AltTabZen": {
+    "repo": "alt-tab-zen",
+    "module": "AltTabModule",
+    "core": "DeckCore"
+  },
+  "BarZen": {
+    "repo": "bar-zen",
+    "module": "BarModule",
+    "core": "Policy"
+  },
+  "CmdVZen": {
+    "repo": "cmd-v-zen",
+    "module": "ClipboardModule",
+    "core": "History"
+  }
+}

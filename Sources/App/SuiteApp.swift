@@ -1,0 +1,236 @@
+import AppKit
+import SwiftUI
+import ZenModule
+import ZenUI
+import ZenSystem
+
+@MainActor
+public final class SuiteApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    private var suite: Suite!
+    private var mainItem: NSStatusItem?
+    private var extras = [Utility: NSStatusItem]()
+    private var window: NSWindow?
+    private var panel: ZenPanel?
+    private var monitor: Any?
+    private var sizing: NSKeyValueObservation?
+    private var quitting = false
+
+    public static func run() {
+        let app = NSApplication.shared
+        if CommandLine.arguments.dropFirst().first == "--check-bundle" {
+            do { try checkBundle() }
+            catch { NSLog("Package check failed: %@", String(describing: error)); exit(1) }
+            return
+        }
+        if CommandLine.arguments.dropFirst().first == "--check-plugins" {
+            Task {
+                do {
+                    try await checkPlugins(CommandLine.arguments.dropFirst(2).first)
+                    exit(0)
+                } catch {
+                    NSLog("Plugin check failed: %@", String(describing: error))
+                    exit(1)
+                }
+            }
+            app.setActivationPolicy(.prohibited)
+            app.run()
+            return
+        }
+        let delegate = SuiteApp()
+        app.delegate = delegate
+        app.setActivationPolicy(.accessory)
+        withExtendedLifetime(delegate) { app.run() }
+    }
+
+    // Exercise the packaged executable without starting modules or touching live services.
+    private static func checkBundle() throws {
+        let bundle = Bundle.main
+        let services = ZenServices(previewLogin: .off, trusted: false, updates: .unavailable)
+        let namespace = "test.zen." + UUID().uuidString
+        let host = try ZenModuleHost(modules: Suite.modules(), services: services, namespace: namespace)
+        guard bundle.bundleIdentifier == "com.thezensuite.ZenSuite",
+              let defaults = UserDefaults(suiteName: namespace),
+              host.modules.map(\.id) == Utility.allCases.map(\.id) else { throw CocoaError(.fileReadCorruptFile) }
+        let suite = Suite(host: host, defaults: defaults)
+        let images = ["SuiteTemplate", "MenuBarTemplate"] + Utility.allCases.flatMap { [$0.rawValue, $0.rawValue + "Template"] }
+        for name in images where NSImage(named: name)?.isValid != true {
+            throw ZenModuleError.unavailable(name)
+        }
+        let settings = NSHostingView(rootView: SuiteSettings(suite: suite))
+        let panel = NSHostingView(rootView: QuickPanel(suite: suite, open: { _ in }, settings: { _ in }))
+        guard settings.fittingSize.height >= 610, panel.fittingSize.width >= 310 else {
+            throw ZenModuleError.unavailable("Layout")
+        }
+        print("Bundle, module registration, icons and layout verified.")
+    }
+
+    public func applicationDidFinishLaunching(_ notification: Notification) {
+        do {
+            let host = try ZenModuleHost(modules: Suite.modules()) { [weak self] id in
+                guard let self, let app = self.suite.myApps.first(where: { $0.id == id }) else { return }
+                self.show(.app(app))
+            }
+            suite = Suite(host: host, defaults: .standard, store: try PluginStore.live())
+            suite.refreshIcons = { [weak self] in self?.reconcileIcons() }
+            suite.start()
+            reconcileIcons()
+            let defaults = suite.defaults
+            if !defaults.bool(forKey: "didWelcome") || !suite.errors.isEmpty {
+                show()
+                defaults.set(true, forKey: "didWelcome")
+            }
+        } catch {
+            NSLog("Could not register Zen Suite utilities: %@", String(describing: error))
+            NSApp.terminate(nil)
+        }
+    }
+
+    private func statusItem(_ name: String, asset: String, symbol: String) -> NSStatusItem {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.autosaveName = name
+        ZenStatusMenu.configure(item, product: name, fallback: symbol, target: self, action: #selector(clicked))
+        let image = Bundle.main.image(forResource: asset) ?? NSImage(systemSymbolName: symbol, accessibilityDescription: name)
+        image?.size = NSSize(width: 18, height: 18)
+        image?.isTemplate = true
+        item.button?.image = image
+        return item
+    }
+
+    private func reconcileIcons() {
+        if suite.hideSuite {
+            dismiss()
+            if let mainItem { NSStatusBar.system.removeStatusItem(mainItem) }
+            mainItem = nil
+        } else if mainItem == nil {
+            mainItem = statusItem("Zen Suite", asset: "SuiteTemplate", symbol: "moon.fill")
+        }
+        for utility in Utility.allCases where utility != .bar {
+            if suite.active.contains(utility) && suite.shortcuts.contains(utility) {
+                if extras[utility] == nil {
+                    extras[utility] = statusItem(utility.rawValue, asset: utility.rawValue + "Template", symbol: utility.symbol)
+                }
+            } else if let item = extras.removeValue(forKey: utility) {
+                NSStatusBar.system.removeStatusItem(item)
+            }
+        }
+    }
+
+    @objc private func clicked(_ button: NSStatusBarButton) {
+        let utility = extras.first { $0.value.button === button }?.key
+        if ZenStatusMenu.isSecondaryClick(NSApp.currentEvent) {
+            dismiss()
+            let menu = NSMenu()
+            for feature in Utility.allCases where suite.active.contains(feature) {
+                let action = menu.addItem(withTitle: feature.action, action: #selector(openFeature), keyEquivalent: "")
+                action.target = self
+                action.representedObject = feature
+            }
+            ZenStatusMenu.append(to: menu, product: "Zen Suite", target: self, settings: #selector(settings))
+            if let item = utility.flatMap({ extras[$0] }) ?? mainItem {
+                ZenStatusMenu.present(menu, on: item)
+            }
+        } else if let utility {
+            dismiss()
+            suite.present(utility)
+        } else if panel != nil {
+            dismiss()
+        } else {
+            showPanel()
+        }
+    }
+
+    @objc private func openFeature(_ item: NSMenuItem) {
+        if let feature = item.representedObject as? Utility { suite.present(feature) }
+    }
+
+    private func showPanel() {
+        let panel = ZenPanel()
+        panel.delegate = self
+        self.panel = panel
+        let view = NSHostingView(rootView: QuickPanel(suite: suite, open: { [weak self] utility in
+            self?.dismiss()
+            self?.suite.present(utility)
+        }, settings: { [weak self] in self?.show($0) }))
+        panel.contentView = view
+        place(view.fittingSize)
+        sizing = view.observe(\.fittingSize, options: [.new]) { [weak self, weak panel] _, change in
+            guard let size = change.newValue else { return }
+            DispatchQueue.main.async { [weak self, weak panel] in
+                if let panel, self?.panel === panel { self?.place(size) }
+            }
+        }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, self.panel?.isKeyWindow == true else { return event }
+            if event.keyCode == 53 { self.dismiss(); return nil }
+            if ZenStatusMenu.isSettingsShortcut(event) { self.show(); return nil }
+            return event
+        }
+        mainItem?.button?.highlight(true)
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    private func place(_ size: NSSize) {
+        guard let button = mainItem?.button, let window = button.window,
+              let screen = window.screen ?? NSScreen.main else { return }
+        let bounds = screen.visibleFrame
+        let x = min(max(window.frame.midX - size.width/2, bounds.minX + 5), bounds.maxX - size.width - 5)
+        panel?.setFrame(NSRect(x: floor(x), y: bounds.maxY - ceil(size.height) - 5,
+                               width: size.width, height: ceil(size.height)), display: true)
+    }
+
+    private func dismiss() {
+        sizing = nil
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        panel?.delegate = nil
+        panel?.orderOut(nil)
+        panel?.contentView = nil
+        panel = nil
+        mainItem?.button?.highlight(false)
+    }
+
+    public func windowDidResignKey(_ notification: Notification) {
+        if notification.object as? NSWindow === panel { dismiss() }
+    }
+
+    @objc private func settings() { show() }
+
+    private func show(_ page: Destination? = nil) {
+        guard !quitting, let suite else { return }
+        dismiss()
+        suite.destination = page ?? (suite.added.isEmpty ? .discover : .suite)
+        if window == nil {
+            window = ZenSettingsWindow.make(product: "Zen Suite", delegate: self) { SuiteSettings(suite: suite) }
+        }
+        if let window {
+            if window.isMiniaturized { window.deminiaturize(nil) }
+            ZenSettingsWindow.show(window)
+        }
+    }
+
+    public func windowWillClose(_ notification: Notification) {
+        if notification.object as? NSWindow === window {
+            window?.contentViewController = nil
+            window = nil
+            suite.destination = .suite
+        }
+    }
+
+    public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        show()
+        return true
+    }
+
+    public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let suite else { return .terminateNow }
+        guard !quitting else { return .terminateLater }
+        quitting = true
+        dismiss()
+        window?.close()
+        Task {
+            await suite.shutdown()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+}
