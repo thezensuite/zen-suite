@@ -58,6 +58,11 @@ Run `swift Tools/icons.swift` to regenerate the app icon and menu bar templates 
 Snapshots compare against fixtures for the running macOS major. With ZEN_SNAPSHOT_OUTPUT set,
 a new major renders images for review until references are added.
 
+## Plugin experiment
+
+The [AltTabZen plugin lab](Tools/PluginLab/README.md) tests independent module downloads, Accessibility
+and restart-based updates in a separate host. It is excluded from the regular app build.
+
 ## License
 
 GPL-3.0-only. See [LICENSE](LICENSE) and [NOTICE](NOTICE). The build includes notices for the embedded utilities, ZenKit and Sparkle.
