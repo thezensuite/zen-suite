@@ -7,6 +7,7 @@
   "secondaryTab": "Menu Bar",
   "symbol": "Mark.svg",
   "minimumSystem": "14.0",
-  "capabilities": ["login", "accessibility"],
+  "capabilities": ["login", "accessibility", "updates"],
+  "sparkleSigningAccount": "com.thezensuite.ZenSuite",
   "shortcut": null
 }

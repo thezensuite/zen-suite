@@ -22,6 +22,20 @@ public final class SuiteApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             catch { NSLog("Package check failed: %@", String(describing: error)); exit(1) }
             return
         }
+        if CommandLine.arguments.dropFirst().first == "--check-plugins" {
+            Task {
+                do {
+                    try await checkPlugins(CommandLine.arguments.dropFirst(2).first)
+                    exit(0)
+                } catch {
+                    NSLog("Plugin check failed: %@", String(describing: error))
+                    exit(1)
+                }
+            }
+            app.setActivationPolicy(.prohibited)
+            app.run()
+            return
+        }
         let delegate = SuiteApp()
         app.delegate = delegate
         app.setActivationPolicy(.accessory)
@@ -56,7 +70,7 @@ public final class SuiteApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 guard let self, let app = self.suite.myApps.first(where: { $0.id == id }) else { return }
                 self.show(.app(app))
             }
-            suite = Suite(host: host, defaults: .standard)
+            suite = Suite(host: host, defaults: .standard, store: try PluginStore.live())
             suite.refreshIcons = { [weak self] in self?.reconcileIcons() }
             suite.start()
             reconcileIcons()

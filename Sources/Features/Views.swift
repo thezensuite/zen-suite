@@ -19,10 +19,10 @@ struct UtilitySwitch: View {
     let utility: Utility
     var body: some View {
         Toggle(utility.rawValue, isOn: Binding(get: { suite.active.contains(utility) }, set: { on in
-            if on { suite.enable(utility) }
+            if on { suite.retry(utility) }
             else { Task { await suite.disable(utility) } }
         }))
-        .toggleStyle(.switch).labelsHidden().disabled(suite.stopping.contains(utility))
+        .toggleStyle(.switch).labelsHidden().disabled(suite.stopping.contains(utility) || suite.busy.contains(utility))
         .accessibilityLabel("Enable " + utility.rawValue)
         .accessibilityIdentifier("enable." + utility.rawValue)
     }
@@ -62,7 +62,7 @@ struct QuickPanel: View {
                             }
                             Spacer()
                         }.contentShape(Rectangle())
-                    }.buttonStyle(.plain).disabled(suite.stopping.contains(utility))
+                    }.buttonStyle(.plain).disabled(suite.stopping.contains(utility) || suite.busy.contains(utility))
                     UtilitySwitch(suite: suite, utility: utility).controlSize(.small)
                 }.padding(.vertical, 9)
                 if let message = suite.errors[utility] {
@@ -123,7 +123,7 @@ struct SuiteSettings: View {
                         Text(feature.summary).padding(.top, 12)
                         Text(suite.errors[feature] ?? "Uses separate settings from the standalone app.")
                             .foregroundStyle(.secondary).padding(.vertical, 8)
-                        Button("Enable " + feature.rawValue) { suite.enable(feature) }
+                        Button("Enable " + feature.rawValue) { suite.retry(feature) }
                             .buttonStyle(.borderedProminent).disabled(suite.stopping.contains(feature))
                         Spacer()
                     }
@@ -168,7 +168,7 @@ struct SuiteSettings: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 5) {
                 Text("Discover").font(.largeTitle.bold())
-                Text("Add an app to start using it right away.").foregroundStyle(.secondary)
+                Text("Download only the apps you use.").foregroundStyle(.secondary)
             }.padding(.horizontal, 22).padding(.top, 24)
             Form {
                 Section {
@@ -181,8 +181,10 @@ struct SuiteSettings: View {
                                     ZenHint(utility.summary)
                                 }
                                 Spacer(minLength: 0)
-                                if suite.errors[utility] != nil && !suite.active.contains(utility) {
-                                    Button("Retry") { suite.enable(utility) }
+                                if suite.busy.contains(utility) {
+                                    ProgressView().controlSize(.small).accessibilityLabel("Downloading")
+                                } else if suite.errors[utility] != nil && !suite.active.contains(utility) {
+                                    Button("Retry") { suite.retry(utility) }
                                 } else if suite.added.contains(utility) {
                                     Label("Added", systemImage: "checkmark").foregroundStyle(.secondary)
                                 } else {
@@ -197,7 +199,7 @@ struct SuiteSettings: View {
                         }
                     }
                 } footer: {
-                    ZenHint("All apps are included in Zen Suite. Quit the standalone app before adding it here.")
+                    ZenHint("Quit the standalone app before adding it here. Its settings and data stay separate.")
                 }
             }.formStyle(.grouped).scrollContentBackground(.hidden)
             Divider()
@@ -230,6 +232,9 @@ struct SuiteSettings: View {
                             UtilityIcon(utility: utility).frame(width: 42, height: 42)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(utility.rawValue).font(.headline)
+                                if let version = suite.version(utility) {
+                                    Text(version).font(.caption).foregroundStyle(.secondary)
+                                }
                                 Button("Settings…") { suite.destination = .app(utility) }.buttonStyle(.link)
                             }
                             Spacer()
@@ -239,7 +244,7 @@ struct SuiteSettings: View {
                             } label: {
                                 Image(systemName: "ellipsis.circle").font(.title3)
                             }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                                .disabled(suite.stopping.contains(utility))
+                                .disabled(suite.stopping.contains(utility) || suite.busy.contains(utility))
                                 .accessibilityLabel(utility.rawValue + " options")
                         }.padding(.vertical, 5)
                         problem(utility)
@@ -253,6 +258,18 @@ struct SuiteSettings: View {
             } footer: {
                 if !suite.added.isEmpty {
                     ZenHint("Turning an app off keeps it here. Removing it stops the app and keeps its settings and data.")
+                }
+            }
+            if !suite.added.isEmpty {
+                Section {
+                    Toggle("Automatically update apps", isOn: $suite.automatic)
+                    HStack {
+                        Button("Check for Updates") { Task { await suite.checkUpdates() } }
+                            .disabled(suite.checking || !suite.busy.isEmpty)
+                        if suite.checking { ProgressView().controlSize(.small) }
+                    }
+                } footer: {
+                    ZenHint(suite.updateMessage ?? "Updates take effect the next time you open Zen Suite.")
                 }
             }
         }

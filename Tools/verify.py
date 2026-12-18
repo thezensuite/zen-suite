@@ -11,7 +11,10 @@ assert app["bundleID"] == info["CFBundleIdentifier"] == "com.thezensuite.ZenSuit
 assert app["product"] == info["CFBundleExecutable"] == "ZenSuite"
 assert app["minimumSystem"] == info["LSMinimumSystemVersion"]
 assert info["LSUIElement"] and info["LSMultipleInstancesProhibited"]
-assert not info["SUEnableAutomaticChecks"] and not info["SUAutomaticallyUpdate"]
+assert info["SUEnableAutomaticChecks"] and info["SUAutomaticallyUpdate"]
+assert info["SURequireSignedFeed"] and info["SUVerifyUpdateBeforeExtraction"]
+assert info["SURequireFeedBundleIdentifier"] and len(info["SUPublicEDKey"]) == 44
+assert app["sparkleSigningAccount"] == app["bundleID"]
 assert "GPL-3.0-only" in info["NSHumanReadableCopyright"]
 assert "GPL-3.0-only" in (root / "NOTICE").read_text()
 pins = {pin["identity"]: pin for pin in json.loads((root / "Package.resolved").read_text())["pins"]}

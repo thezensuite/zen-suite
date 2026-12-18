@@ -1,9 +1,6 @@
 import SwiftUI
 import ZenModule
 import ZenSystem
-import AltTabModule
-import BarModule
-import ClipboardModule
 
 enum Utility: String, CaseIterable, Identifiable {
     case switcher = "AltTabZen", bar = "BarZen", clipboard = "CmdVZen"
@@ -37,7 +34,7 @@ enum Destination: Equatable {
 
 @MainActor
 final class Suite: ObservableObject {
-    static func modules() -> [any ZenModule] { [AltTabModule(), BarModule(), ClipboardModule()] }
+    static func modules() -> [any ZenModule] { Utility.allCases.map(PluginSlot.init) }
 
     let host: ZenModuleHost
     let defaults: UserDefaults
@@ -55,10 +52,21 @@ final class Suite: ObservableObject {
     @Published var shortcuts: Set<Utility> {
         didSet { defaults.set(shortcuts.map(\.id), forKey: "menuItems") }
     }
+    let store: PluginStore?
+    @Published private(set) var busy = Set<Utility>()
+    @Published private(set) var checking = false
+    @Published private(set) var updates = Set<Utility>()
+    @Published private(set) var updateMessage: String?
+    @Published var automatic: Bool {
+        didSet { defaults.set(automatic, forKey: "automaticPlugins") }
+    }
+    private var timer: Task<Void, Never>?
     private var closing = false
     var refreshIcons: (() -> Void)?
 
-    init(host: ZenModuleHost, defaults: UserDefaults, moduleID: @escaping (Utility) -> String = { $0.id }) {
+    init(host: ZenModuleHost, defaults: UserDefaults, store: PluginStore? = nil, moduleID: @escaping (Utility) -> String = { $0.id }) {
+        self.store = store
+        automatic = defaults.object(forKey: "automaticPlugins") as? Bool ?? true
         self.moduleID = moduleID
         self.host = host
         self.defaults = defaults
@@ -82,19 +90,91 @@ final class Suite: ObservableObject {
         defaults.set(myApps.map(\.id), forKey: "myApps")
     }
 
+    private func slot(_ app: Utility) -> PluginSlot? {
+        host.modules.first { $0.id == app.id } as? PluginSlot
+    }
+
+    func version(_ app: Utility) -> String? {
+        guard let store else { return nil }
+        let state = store.receipt(app)
+        if let next = state.pending { return "v\(next.version) · Restart to apply" }
+        return state.current.map { "v" + $0.version }
+    }
+
     func add(_ utility: Utility) {
+        if store == nil { register(utility); return }
+        guard !closing, !added.contains(utility), busy.insert(utility).inserted else { return }
+        errors[utility] = nil
+        Task { await install(utility) }
+    }
+
+    private func install(_ app: Utility) async {
+        defer { busy.remove(app) }
+        guard let store else { return }
+        do {
+            if app == .bar && ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 15 {
+                throw PluginError.unsupported
+            }
+            let entry = try await store.source.catalog().release(for: app)
+            let data = try await store.source.download(entry, for: app)
+            guard !closing else { return }
+            try store.install(data, release: entry, for: app)
+            if added.contains(app) { enable(app) } else { register(app) }
+        } catch {
+            errors[app] = ((error as? PluginError) ?? .failed).localizedDescription
+        }
+    }
+
+    func retry(_ app: Utility) {
+        if !added.contains(app) { add(app) }
+        else if store != nil && (version(app) == nil || (slot(app)?.loaded == nil && errors[app] != nil)) {
+            if busy.insert(app).inserted { Task { await install(app) } }
+        } else { enable(app) }
+    }
+
+    func checkUpdates() async {
+        guard let store, !closing, !checking, !added.isEmpty else { return }
+        checking = true
+        defer { checking = false }
+        do {
+            let catalog = try await store.source.catalog()
+            var failed = false
+            for app in myApps where !busy.contains(app) && !stopping.contains(app) {
+                guard !closing else { return }
+                do {
+                    let entry = try catalog.release(for: app)
+                    let state = store.receipt(app)
+                    if let installed = state.pending ?? state.current, !entry.newer(than: installed) { continue }
+                    busy.insert(app)
+                    defer { busy.remove(app) }
+                    let data = try await store.source.download(entry, for: app)
+                    guard !closing, added.contains(app) else { return }
+                    try store.install(data, release: entry, for: app)
+                    updates.insert(app)
+                } catch { failed = true }
+            }
+            updates = Set(myApps.filter { store.receipt($0).pending != nil })
+            updateMessage = failed ? "Some updates failed. Try again later." :
+                (updates.isEmpty ? "Apps are up to date." : "Restart Zen Suite to apply updates.")
+        } catch { updateMessage = "Couldn’t check for updates. Try again later." }
+    }
+
+    private func register(_ utility: Utility) {
         guard !closing, added.insert(utility).inserted else { return }
         saveApps()
         enable(utility)
     }
 
     func remove(_ utility: Utility) async {
-        guard !closing, added.contains(utility), !stopping.contains(utility) else { return }
+        guard !closing, added.contains(utility), !busy.contains(utility), !stopping.contains(utility) else { return }
         if active.contains(utility) {
             await disable(utility)
             guard !active.contains(utility) else { return }
         }
         if destination == .app(utility) { destination = .suite }
+        do { try store?.remove(utility) }
+        catch { errors[utility] = "Couldn’t remove the app. Try again."; return }
+        updates.remove(utility)
         errors[utility] = nil
         shortcuts.remove(utility)
         defaults.removeObject(forKey: utility.id)
@@ -106,18 +186,34 @@ final class Suite: ObservableObject {
     func start() {
         host.startServices()
         for utility in myApps where defaults.bool(forKey: utility.id) {
-            enable(utility)
+            if store != nil && version(utility) == nil { retry(utility) }
+            else { enable(utility) }
+        }
+        if store != nil {
+            timer = Task { [weak self] in
+                while !Task.isCancelled {
+                    if self?.automatic == true { await self?.checkUpdates() }
+                    do { try await Task.sleep(for: .seconds(6 * 3600)) } catch { return }
+                }
+            }
         }
     }
 
     func enable(_ utility: Utility) {
         guard !closing, added.contains(utility), !stopping.contains(utility), !active.contains(utility) else { return }
         do {
+            if let slot = slot(utility) {
+                guard let store else { throw PluginError.missing }
+                try store.load(utility, into: slot)
+                if store.receipt(utility).pending == nil { updates.remove(utility) }
+            }
             try host.enable(moduleID(utility))
             active.insert(utility)
             errors[utility] = nil
             defaults.set(true, forKey: utility.id)
             refreshIcons?()
+        } catch let failure as PluginError {
+            errors[utility] = failure.localizedDescription
         } catch ZenModuleError.inUse {
             errors[utility] = "Quit the separate \(utility.rawValue) app, then turn it on here."
         } catch {
@@ -150,6 +246,7 @@ final class Suite: ObservableObject {
 
     func shutdown() async {
         closing = true
+        timer?.cancel()
         destination = .suite
         await host.shutdown()
         active.removeAll()

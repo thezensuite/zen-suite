@@ -1,5 +1,5 @@
 {
-  "originHash" : "3395f940e8b07986d7f8508f36e3a62c1339abf3f58e6c0f6d67ef43e514b19f",
+  "originHash" : "c2c01aaa713e48b7cb59998bbc82a31c0ae3907ca4646b5699996ea8faa86105",
   "pins" : [
     {
       "identity" : "alt-tab-zen",
@@ -14,7 +14,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/thezensuite/bar-zen.git",
       "state" : {
-        "revision" : "e282b9c4d94de3fc66f283c6c047c8d8454f9d7f"
+        "revision" : "ea2663488e51f2bc02734261e64b89e150193655"
       }
     },
     {

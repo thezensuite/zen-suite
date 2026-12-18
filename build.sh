@@ -8,8 +8,7 @@ trap 'rm -rf "$stage"' EXIT
 app="$stage/image/$name.app"
 mkdir -p "$app/Contents/"{MacOS,Resources} "$stage/AppIcon.iconset" dist
 cp Info.plist "$app/Contents"
-swift build -j 4 -c release
-cp "$(swift build -c release --show-bin-path)/ZenSuite" "$app/Contents/MacOS/ZenSuite"
+swift package resolve
 sparkle=$(find .build/artifacts -type d -name Sparkle.xcframework -print -quit)
 test -n "$sparkle"
 mkdir -p "$app/Contents/Frameworks"
@@ -38,7 +37,10 @@ done
 iconutil -c icns "$stage/AppIcon.iconset" -o "$app/Contents/Resources/AppIcon.icns"
 chmod u+w "$res"/*.png "$res"/*.txt
 xattr -cr "$app"
-codesign --force --sign "${SIGN_IDENTITY:--}" "$app"
+python3 -B Tools/Plugins/build.py "$stage"
+if [[ ${ZEN_DISTRIBUTION:-0} != 1 ]]; then
+    ditto "$stage/PluginFeed" "$stage/image/PluginFeed"
+fi
 codesign --verify --deep --strict "$app"
 ln -s /Applications "$stage/image/Applications"
 version=$(plutil -extract CFBundleShortVersionString raw Info.plist)
@@ -47,5 +49,7 @@ hdiutil create -quiet -volname "Zen Suite" -srcfolder "$stage/image" -format UDZ
 hdiutil verify -quiet "$stage/$name"
 mv "$stage/$name" dist/
 if [[ -e "dist/Zen Suite.app" ]]; then mv "dist/Zen Suite.app" "$stage/old.app"; fi
+if [[ -e "dist/PluginFeed" ]]; then mv dist/PluginFeed "$stage/old-feed"; fi
+mv "$stage/PluginFeed" dist/
 mv "$app" dist/
 (cd dist && shasum -a 256 "$name" > "$name.sha256")

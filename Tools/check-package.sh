@@ -26,3 +26,5 @@ for name in LICENSE NOTICE ZenKit-LICENSE Sparkle-LICENSE AltTabZen-NOTICE BarZe
     test -s "$app/Contents/Resources/$name.txt"
 done
 "$stage/Zen Suite.app/Contents/MacOS/ZenSuite" --check-bundle
+
+"$stage/Zen Suite.app/Contents/MacOS/ZenSuite" --check-plugins "$PWD/PluginFeed"
