@@ -103,7 +103,7 @@ public final class SuiteApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if let mainItem { NSStatusBar.system.removeStatusItem(mainItem) }
             mainItem = nil
         } else if mainItem == nil {
-            mainItem = statusItem("Zen Suite", asset: "SuiteTemplate", symbol: "moon.fill")
+            mainItem = statusItem("Zen Suite", asset: "SuiteTemplate", symbol: "square.grid.2x2.fill")
         }
         for utility in suite.available where utility != .bar {
             if suite.active.contains(utility) && suite.shortcuts.contains(utility) {
