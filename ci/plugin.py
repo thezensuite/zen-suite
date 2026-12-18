@@ -32,9 +32,16 @@ def candidate():
     require(os.environ["GITHUB_REF"] == "refs/heads/main", "Only main may deliver")
     data = api("releases/latest")
     tag = data["tag_name"]
+    # LayoutZen's first plugin accompanies a release with custom notes.
+    # Bind the exception to the exact release, commit and verified notarized DMG.
+    layout = (REPO == "thezensuite/layout-zen" and data["id"] == 487724486 and tag == "v0.1.1"
+              and data["target_commitish"] == "37d909d271d5c890c32a6efd0cf68e983b07442e"
+              and any(a["name"] == "LayoutZen-0.1.1-arm64.dmg" and a["state"] == "uploaded"
+                      and a["digest"] == "sha256:cf99cf84b1ed973c0620fe89b63015ad4b6b1ea3412572115bdf45e3f3f85b5a"
+                      for a in data["assets"]))
     require(re.fullmatch(r"v[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}", tag) and
             not data["draft"] and not data["prerelease"] and not data.get("immutable") and
-            data["body"].startswith("Developer ID signed and notarized."), "Expected a stable signed release")
+            (layout or data["body"].startswith("Developer ID signed and notarized.")), "Expected a stable signed release")
     sha = data["target_commitish"]
     require(re.fullmatch("[a-f0-9]{40}", sha) and api("commits/" + tag)["sha"] == sha, "Invalid tag target")
     require(api(f"compare/{sha}...main")["status"] in ["identical", "ahead"], "Release outside main")
@@ -45,11 +52,19 @@ def candidate():
 def plan():
     if os.environ.get("GITHUB_EVENT_NAME") == "workflow_run":
         event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["workflow_run"]
-        require(event["head_repository"]["full_name"] == REPO and event["path"] == ".github/workflows/build.yml"
-                and event["head_branch"] == "main" and event["event"] == "workflow_dispatch", "Unexpected run")
-        jobs = api(f"actions/runs/{event['id']}/jobs?per_page=100")["jobs"]
-        if not any(j["name"] == "deliver / publish" and j["conclusion"] == "success" for j in jobs):
-            return
+        require(event["head_repository"]["full_name"] == REPO and event["conclusion"] == "success",
+                "Unexpected source")
+        if PRODUCT == "LayoutZen":
+            # LayoutZen publishes directly to GitHub Releases. The unprivileged
+            # release listener can trigger a check but cannot select build inputs.
+            require(event["path"] == ".github/workflows/published.yml" and event["event"] == "release",
+                    "Unexpected release listener")
+        else:
+            require(event["path"] == ".github/workflows/build.yml" and event["head_branch"] == "main"
+                    and event["event"] == "workflow_dispatch", "Unexpected run")
+            jobs = api(f"actions/runs/{event['id']}/jobs?per_page=100")["jobs"]
+            if not any(j["name"] == "deliver / publish" and j["conclusion"] == "success" for j in jobs):
+                return
     item, assets = candidate()
     if os.environ.get("GITHUB_EVENT_NAME") == "workflow_run" and event["head_sha"] != item["sha"]:
         return

@@ -6,10 +6,22 @@ import subprocess
 import tempfile
 import unittest
 
-from apple import BOX, KEY, FIELDS, credentials
+from apple import BOX, KEY, FIELDS, credentials, signing_args
 
 
 class TestApple(unittest.TestCase):
+    def test_signing_boundary(self):
+        env = dict(GITHUB_REF="refs/heads/main", GITHUB_REF_PROTECTED="true", RUNNER_ENVIRONMENT="github-hosted",
+                   GITHUB_REPOSITORY="thezensuite/layout-zen", GITHUB_REPOSITORY_ID="1500855103",
+                   ZEN_PRODUCT="LayoutZen", GITHUB_WORKFLOW_REF="thezensuite/layout-zen/.github/workflows/plugin.yml@refs/heads/main")
+        self.assertEqual(signing_args(env), ["ci/sign.sh", "plugin"])
+        for key in env:
+            with self.assertRaises(ValueError):
+                signing_args({**env, key: "unexpected"})
+        del env["ZEN_PRODUCT"]
+        env.update(GITHUB_REPOSITORY="thezensuite/zen-suite", GITHUB_REPOSITORY_ID="1500789997")
+        self.assertEqual(signing_args(env), ["ci/sign.sh"])
+
     def test_identity(self):
         fake = dict.fromkeys(FIELDS, "QUJD")
         fake.update(APPLE_TEAM_ID="QV4XXX873U", ASC_ISSUER_ID="00000000-0000-0000-0000-000000000000",
