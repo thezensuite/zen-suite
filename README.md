@@ -11,10 +11,12 @@ The app loads each utility in the same process using [ZenKit](https://github.com
 
 ## Getting started
 
-1. Open Zen Suite. **Discover** lists the included apps. Nothing starts until you choose **Add**.
-2. Quit the corresponding standalone app, then click **Add** to start it. If it was already running, quit the standalone and click **Retry**. No download is required.
+1. Open Zen Suite. **Discover** lists the available apps. Nothing starts until you choose **Add**.
+2. Quit the corresponding standalone app, then click **Add** to download, verify and start it. If it was already running, quit the standalone and click **Retry**.
 3. Click the moon to use your apps. Turn a switch off to stop an app and keep it in **My Apps**. Choose **Add Apps…** to return to Discover.
-4. Open **Zen Suite → My Apps** and choose **… → Remove from My Apps** to stop an app and hide its menu and sidebar entries. Its preferences and data stay on this Mac. Add it again to resume with those settings.
+4. Open **Zen Suite → My Apps** and choose **… → Remove from My Apps** to stop an app and remove its downloaded module. Its preferences and data stay on this Mac. Add it again to resume with those settings.
+
+Zen Suite checks for plugin updates on launch when automatic updates are enabled. You can also check manually in My Apps. Restart to apply updates. BarZen requires macOS 15 or later.
 
 Earlier previews keep previously enabled apps, apps you switched off and apps with a saved menu shortcut. Their on/off states are preserved.
 Select an added app in the sidebar to configure it. Right-click the moon for quick actions, Settings and Quit.
@@ -53,7 +55,7 @@ This preview has no notarization or configured update key. Sparkle stays inactiv
 The package check mounts the image read-only and runs the executable in an offscreen check mode with synthetic services.
 See [manual test cases](Tests/E2E.md) for the separate desktop checks.
 
-All four Swift packages are pinned by revision. Keep the same ZenKit revision across the three utilities.
+The host depends only on a pinned ZenKit revision. Each utility publishes its own plugin alongside its standalone DMG. See the [CI/CD diagram and dependency guide](ci/README.md).
 Run `swift Tools/icons.swift` to regenerate the app icon and menu bar templates from the Suite mark.
 Snapshots compare against fixtures for the running macOS major. With ZEN_SNAPSHOT_OUTPUT set,
 a new major renders images for review until references are added.
@@ -65,4 +67,4 @@ and restart-based updates in a separate host. It is excluded from the regular ap
 
 ## License
 
-GPL-3.0-only. See [LICENSE](LICENSE) and [NOTICE](NOTICE). The build includes notices for the embedded utilities, ZenKit and Sparkle.
+GPL-3.0-only. See [LICENSE](LICENSE) and [NOTICE](NOTICE). The build includes notices for utility artwork, ZenKit and Sparkle.
