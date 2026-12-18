@@ -31,7 +31,11 @@ flowchart TB
     W["Pinned zen-workflows"] -.-> D
     R --> U["Standalone downloads and Sparkle"]
     R -. release webhook .-> Web["Website links"]
-    F --> X["Add and plugin updates"]
+    F -. GitHub OIDC .-> Registry["thezensuite.com/api/plugins"]
+    Registry --> X["Discover and update metadata"]
+    F -->|Verified module download| Host
+    Org["Encrypted organization secret"] -.-> HD
+    Key["Main-only release unlock key"] -.-> HD
     HR --> Host["Installed Zen Suite"]
     X --> Host
 ```
@@ -42,19 +46,24 @@ flowchart TB
 | --- | --- | --- |
 | Each standalone utility | Its own protected main, existing Apple and Sparkle keys, pinned ZenKit and zen-workflows | The existing manual rehearsal and publication workflow ends with a complete standalone release. |
 | Each utility's plugin workflow | Successful publication, exact tag SHA, pinned SDK from this repository and matching ZenKit revision | One optional Developer ID signed and notarized dylib. Only the final job has release write access. Failure leaves the four standalone assets unchanged. |
-| Zen Suite host | Its own protected main, ZenKit, bundled artwork, Apple credentials and dedicated Sparkle key | A separate host release. The host build never checks out a utility or rebuilds a plugin. |
-| Installed host | Public releases of the chosen apps | Download on Add. Verify SHA-256, Developer ID, team, product, API and version. Recheck locally on load. Keep the previous installed copy until the new one loads. |
+| Zen Suite host | Its own protected main, ZenKit, bundled artwork, encrypted Apple envelope and dedicated Sparkle key | A separate host release. The host build never checks out a utility or rebuilds a plugin. |
+| Installed host | Registry metadata and public releases of the chosen apps | Download on Add. Verify SHA-256, Developer ID, team, product, API and version. Recheck locally on load. Keep the previous installed copy until the new one loads. |
 | Website | Existing signed release webhook | Standalone download links. No authority to run plugin builds. |
 
 The release controller can dispatch the existing standalone workflows. Its
 verification requires the original four assets and permits just the optional
 matching module. No local daemon, server-side polling, cross-repository write
-token or additional website webhook is needed.
+token or changes to standalone release triggers are needed.
 
 ## Operation
 
-- A successful main push check starts host delivery. Configure the seven secrets
-  in the main-only release environment. If credentials were missing, dispatch
+- A successful main push check starts host delivery. Enroll the host using the private
+  controller's Register-Zen-Apple.command. The selected-repository organization
+  secret ZEN_APPLE_ENVELOPE_V1 is authenticated ciphertext. Its unlock key
+  ZEN_APPLE_RELEASE_KEY_V1 and SPARKLE_PRIVATE_KEY belong in the main-only
+  release environment. Only the signing step receives both halves. All six
+  legacy Apple fields take precedence when configured together. Partial legacy
+  credentials fail closed. The team ID in the application is public metadata. If credentials were missing, dispatch
   **Release Zen Suite** on main after registration. Rehearsal defaults to on.
   Disable rehearsal to publish after all checks pass. A previously published SHA
   is a no-op. Build numbers sort by major, minor and patch.
@@ -63,12 +72,18 @@ token or additional website webhook is needed.
   Rehearsal and PR runs cannot attach files. A manual dispatch on main backfills
   the current stable release. The job never overwrites an asset.
 - The host checks each installed app on startup if automatic updates are on.
-  Users can also check manually. It selects the newest compatible plugin within
-  15 recent GitHub releases. Public GitHub API limits apply. If a release lacks
-  the plugin, an earlier compatible version remains available. Updates take
-  effect on a fresh load. Disabled apps stay off.
+  Discover refreshes https://thezensuite.com/api/plugins on open. Manual update
+  checks force a refresh. The last validated catalog is cached for offline use.
+  With no cached catalog the three built-in entries can use GitHub releases.
+  Downloads always use locally constructed GitHub URLs. The newest approved
+  catalog entry remains available while a new standalone app awaits its plugin.
+  Updates take effect on a fresh load. Disabled apps stay off.
 - The macOS host and plugins share a process. A faulty module can affect the
   whole application. API 1 uses the exact same ZenKit revision and Swift module
   layout. Review ABI changes together and bump the API and file name for a
   breaking change. The utility workflow tests the pinned SDK host in isolation
-  before upload. The three known app IDs are compiled into Discover.
+  before upload. New API 1 products require a reviewed registry entry, an icon
+  and a publishing workflow. They can appear in Discover without recompiling
+  the host. New permissions, architectures or ABI revisions need host support.
+  The separate registry.yml job announces artifacts after attachment with
+  GitHub OIDC. Manual dispatch on main can recover a missed notification.

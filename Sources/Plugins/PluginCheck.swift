@@ -21,15 +21,22 @@ extension SuiteApp {
         }
         let store = PluginStore(source: source, root: root)
         var targets = Utility.allCases
-        if location != nil {
+        var registry: PluginRegistry?
+        if location == nil && source.usesRegistry {
+            let remote = try await source.registry()
+            registry = remote
+            targets = remote.plugins.map(\.app)
+        } else if location != nil {
             let catalog = try await source.catalog()
-            targets = catalog.plugins.compactMap { Utility(rawValue: $0.name) }
+            targets = catalog.plugins.compactMap { entry in Utility.allCases.first { $0.rawValue == entry.name } }
             guard !targets.isEmpty, targets.count == catalog.plugins.count else { throw PluginError.invalid }
         }
-        let host = try ZenModuleHost(modules: Suite.modules(), services:
+        let host = try ZenModuleHost(modules: targets.map(PluginSlot.init), services:
             ZenServices(previewLogin: .off, trusted: false, updates: .unavailable), namespace: UUID().uuidString)
         for app in targets {
-            let entry = try await source.latest(for: app)
+            let entry: PluginRelease
+            if let remote = registry?.entry(app) { entry = remote.release }
+            else { entry = try await source.latest(for: app) }
             let data = try await source.download(entry, for: app)
             try store.install(data, release: entry, for: app)
             guard let slot = host.modules.first(where: { $0.id == app.id }) as? PluginSlot else {

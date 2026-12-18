@@ -4,7 +4,7 @@ import Security
 import ZenModule
 
 enum PluginError: LocalizedError {
-    case incompatible, invalid, missing, failed, restart, older, unsupported
+    case incompatible, invalid, missing, failed, restart, older, unsupported(Int)
 
     var errorDescription: String? {
         switch self {
@@ -14,17 +14,7 @@ enum PluginError: LocalizedError {
         case .failed: return "Couldn’t download the app. Check your connection and retry."
         case .restart: return "Restart Zen Suite to use this version."
         case .older: return "An older version was rejected."
-        case .unsupported: return "BarZen requires macOS 15 or later."
-        }
-    }
-}
-
-extension Utility {
-    var repo: String {
-        switch self {
-        case .switcher: return "alt-tab-zen"
-        case .bar: return "bar-zen"
-        case .clipboard: return "cmd-v-zen"
+        case .unsupported(let os): return "This app requires macOS \(os) or later."
         }
     }
 }
@@ -87,7 +77,7 @@ struct PluginSource {
                     team: team, localHash: nil)
     }
 
-    private func fetch(_ url: URL, limit: Int) async throws -> Data {
+    func fetch(_ url: URL, limit: Int) async throws -> Data {
         if base.isFileURL {
             let bytes = try Data(contentsOf: url)
             guard bytes.count <= limit else { throw PluginError.invalid }
