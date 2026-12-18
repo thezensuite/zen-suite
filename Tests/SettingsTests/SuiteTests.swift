@@ -11,9 +11,11 @@ private final class Probe: ZenModule {
     let id = "test.zen.probe." + UUID().uuidString
     var name: String { id }
     var events = [String]()
+    var store: UserDefaults?
     func makeSession(in context: ZenModuleContext) -> any ZenSession {
         XCTAssertFalse(context.standalone)
         XCTAssertTrue(context.storageID.hasSuffix(".modules." + id))
+        store = context.defaults
         events.append("created")
         return Session(probe: self)
     }
@@ -35,8 +37,13 @@ final class SuiteTests: XCTestCase {
         for (key, value) in saved { defaults.set(value, forKey: key) }
         let services = ZenServices(previewLogin: .off, trusted: false, updates: .unavailable, version: "0.1.0")
         let host = try ZenModuleHost(modules: modules, services: services, namespace: id)
-        let probe = modules.first as? Probe
-        return Suite(host: host, defaults: defaults, moduleID: { probe?.id ?? $0.id })
+        let probes = modules.compactMap { $0 as? Probe }
+        let ids = Dictionary(uniqueKeysWithValues: zip(Utility.allCases, probes.map(\.id)))
+        for probe in probes {
+            let domain = id + ".modules." + probe.id
+            addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: domain) }
+        }
+        return Suite(host: host, defaults: defaults, moduleID: { ids[$0] ?? $0.id })
     }
 
     @MainActor func testRealModulesAreInertOnFirstLaunch() async throws {
@@ -129,6 +136,27 @@ final class SuiteTests: XCTestCase {
         XCTAssertTrue(empty.myApps.isEmpty)
         suite.add(.switcher)
         XCTAssertEqual(suite.active, [.switcher])
+        await suite.shutdown()
+    }
+
+    @MainActor func testRemovingOneAppPreservesItsSettingsAndOtherSessions() async throws {
+        let first = Probe(), second = Probe()
+        let suite = try fixture([first, second])
+        suite.add(.bar)
+        suite.add(.switcher)
+        XCTAssertEqual(suite.myApps, [.switcher, .bar])
+        let saved = try XCTUnwrap(first.store)
+        saved.set("compact", forKey: "layout")
+        suite.destination = .app(.bar)
+        await suite.remove(.switcher)
+        XCTAssertEqual(suite.destination, .app(.bar))
+        XCTAssertEqual(suite.myApps, [.bar])
+        XCTAssertEqual(suite.active, [.bar])
+        suite.present(.bar)
+        XCTAssertEqual(second.events, ["created", "started", "presented"])
+        XCTAssertNil(second.store?.string(forKey: "layout"))
+        suite.add(.switcher)
+        XCTAssertEqual(first.store?.string(forKey: "layout"), "compact")
         await suite.shutdown()
     }
 
