@@ -1,10 +1,8 @@
 {
-  "AltTabZen": {
+  "SwitchZen": {
     "repo": "switch-zen",
     "module": "SwitchZenModule",
-    "core": "DeckCore",
-    "displayName": "SwitchZen",
-    "legacyModule": "AltTabModule"
+    "core": "DeckCore"
   },
   "BarZen": {
     "repo": "bar-zen",

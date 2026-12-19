@@ -1,6 +1,6 @@
-# SwitchZen plugin lab (historical AltTabZen builds)
+# SwitchZen plugin lab
 
-This opt-in macOS experiment builds a separate, headless host and two dynamically loaded AltTabZen libraries.
+This opt-in macOS experiment builds a separate, headless host and two dynamically loaded SwitchZen libraries.
 The regular Zen Suite app still uses bundled modules. Neither its Discover screen nor any standalone build runs this lab.
 
 ## Reproduce locally
@@ -16,7 +16,7 @@ python3 Tools/PluginLab/verify.py dist/PluginLab
 
 The script signs local copies with hardened runtime, library validation enabled and no signing timestamp.
 It never submits software to Apple or publishes a release. The lab is for development only.
-To use a local Git object store with both pinned commits, set ALTTAB_SOURCE to its absolute checkout path.
+To use a local Git object store with both pinned commits, set SWITCHZEN_SOURCE to its absolute checkout path.
 Otherwise the script can fetch a bare copy. It uses git archive and does not edit either upstream checkout.
 
 For a positive permission test, explicitly allow **Zen Plugin Lab.app** in System Settings under
@@ -29,7 +29,7 @@ Remove the lab's grant after testing. No test prompts for access or changes syst
 
 - The host and both payloads use the same Swift toolchain and a shared copy of ZenKit at
   `ecd4b0d5fe8db76eda55b4eb88c61ca8e301ee9b`. The lab compiles its own bridge alongside
-  ZenModule and its own entry point alongside the unmodified AltTabModule sources.
+  ZenModule and its own entry point alongside the archived sources with just their module and product identities updated to SwitchZen.
 - Build 1 uses [9ecab47](https://github.com/thezensuite/switch-zen/commit/9ecab47992a750da97ab78aad7a7acd95b06619d).
   Build 2 uses [538c54a](https://github.com/thezensuite/switch-zen/commit/538c54a28e222d8baa1facd29f092573a2517aa6).
   These are lab build numbers. Build 2 calls the new window list layout on twelve synthetic items and expects seven visible slots.

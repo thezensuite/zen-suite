@@ -4,7 +4,7 @@ import XCTest
 final class PluginTests: XCTestCase {
     let payload = Data("example".utf8)
     private func entry(_ version: String, api: Int = 1) -> PluginRelease {
-        PluginRelease(name: "AltTabZen", version: version, sha256: pluginHash(payload), api: api)
+        PluginRelease(name: "SwitchZen", version: version, sha256: pluginHash(payload), api: api)
     }
 
     func testNamesAndVersions() throws {
@@ -35,7 +35,7 @@ final class PluginTests: XCTestCase {
         XCTAssertNil(first.receipt(.switcher).pending)
         try first.install(payload, release: version, for: .switcher)
         XCTAssertEqual(first.receipt(.switcher).pending, version)
-        let state = root.appendingPathComponent("AltTabZen/state.json")
+        let state = root.appendingPathComponent("SwitchZen/state.json")
         try JSONEncoder().encode(PluginReceipt(current: version)).write(to: state)
         let older = entry("1.8.0")
         XCTAssertThrowsError(try store(older).install(payload, release: older, for: .switcher))

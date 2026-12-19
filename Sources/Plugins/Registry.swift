@@ -2,7 +2,6 @@ import Foundation
 
 // rawValue is the shipped identity used by preferences, leases and API 1 signatures.
 private let rebrands = [
-    "AltTabZen": (title: "SwitchZen", repo: "switch-zen", previous: "alt-tab-zen"),
     "CmdVZen": (title: "ClipboardZen", repo: "clipboard-zen", previous: "cmd-v-zen")
 ]
 
@@ -18,7 +17,7 @@ struct Utility: Hashable, Identifiable {
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
 
-    static let switcher = Utility(rawValue: "AltTabZen", repo: "switch-zen",
+    static let switcher = Utility(rawValue: "SwitchZen", repo: "switch-zen",
         summary: "Switch between apps and find specific windows.", action: "Search apps and windows",
         symbol: "macwindow.on.rectangle", minimumOS: 14)
     static let bar = Utility(rawValue: "BarZen", repo: "bar-zen",

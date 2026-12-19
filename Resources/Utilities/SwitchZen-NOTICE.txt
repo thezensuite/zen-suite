@@ -2,7 +2,7 @@ SwitchZen
 Copyright (c) 2026 chanjeon-dev
 SPDX-License-Identifier: GPL-3.0-only
 
-On 2026-12-15, Libreyn changed the license of AltTabZen to the GNU General
+On 2026-12-15, Libreyn changed the license of this program to the GNU General
 Public License, version 3 only, starting with v0.5.1. You may redistribute
 and modify this program under those terms. It comes without any warranty,
 including the implied warranties of merchantability and fitness for a

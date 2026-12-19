@@ -16,23 +16,29 @@ final class RegistryTests: XCTestCase {
         try PluginRegistry.parse(JSONSerialization.data(withJSONObject:["schema":1,"plugins":list]))
     }
 
-    func testRebrandsKeepSignedNamesAndAcceptOnlyKnownRepositoryAliases() throws {
-        for (utility, title, legacy) in [(Utility.switcher, "SwitchZen", "alt-tab-zen"),
-                                         (.clipboard, "ClipboardZen", "cmd-v-zen")] {
-            let prior = item(utility.rawValue, legacy)
-            let current = item(utility.rawValue, utility.repo)
-            let old = try XCTUnwrap(registry([prior]).entry(utility))
-            let new = try XCTUnwrap(registry([current]).entry(utility))
-            XCTAssertEqual(old.app.repo, utility.repo)
-            XCTAssertEqual(old.app.displayName, title)
-            XCTAssertEqual(new.app.id, "com.thezensuite." + utility.rawValue)
-            XCTAssertEqual(old.release, new.release)
-            XCTAssertTrue(new.release.identifier.contains(".plugin." + utility.rawValue + "."))
-            XCTAssertThrowsError(try registry([prior, current]))
-            XCTAssertThrowsError(try registry([item(title, "other-zen")]))
-            XCTAssertThrowsError(try registry([item("OtherZen", legacy)]))
-            XCTAssertThrowsError(try registry([item(title, utility.repo)]))
-        }
+    func testSwitchZenUsesOneSignedIdentity() throws {
+        let entry = try XCTUnwrap(registry([item("SwitchZen", "switch-zen")]).entry(.switcher))
+        XCTAssertEqual(entry.app.id, "com.thezensuite.SwitchZen")
+        XCTAssertEqual(entry.release.asset, "SwitchZen-1.0.0-plugin-v1-arm64.dylib")
+        XCTAssertTrue(entry.release.identifier.contains(".plugin.SwitchZen."))
+        XCTAssertThrowsError(try registry([item("OtherZen", "switch-zen")]))
+    }
+
+    func testClipboardKeepsItsSignedNameAndKnownRepositoryAlias() throws {
+        let (utility, title, legacy) = (Utility.clipboard, "ClipboardZen", "cmd-v-zen")
+        let prior = item(utility.rawValue, legacy)
+        let current = item(utility.rawValue, utility.repo)
+        let old = try XCTUnwrap(registry([prior]).entry(utility))
+        let new = try XCTUnwrap(registry([current]).entry(utility))
+        XCTAssertEqual(old.app.repo, utility.repo)
+        XCTAssertEqual(old.app.displayName, title)
+        XCTAssertEqual(new.app.id, "com.thezensuite." + utility.rawValue)
+        XCTAssertEqual(old.release, new.release)
+        XCTAssertTrue(new.release.identifier.contains(".plugin." + utility.rawValue + "."))
+        XCTAssertThrowsError(try registry([prior, current]))
+        XCTAssertThrowsError(try registry([item(title, "other-zen")]))
+        XCTAssertThrowsError(try registry([item("OtherZen", legacy)]))
+        XCTAssertThrowsError(try registry([item(title, utility.repo)]))
     }
 
     func testRejectRedirectsAliasesAndUnsupportedCapabilities() throws {
@@ -42,7 +48,7 @@ final class RegistryTests: XCTestCase {
             invalid[key] = value
             XCTAssertThrowsError(try registry([invalid]))
         }
-        XCTAssertThrowsError(try registry([item("AltTabZen","other-zen")]))
+        XCTAssertThrowsError(try registry([item("SwitchZen","other-zen")]))
         XCTAssertThrowsError(try registry([item(),item()]))
         var incompatible = item()
         incompatible["api"] = 2

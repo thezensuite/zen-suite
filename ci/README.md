@@ -95,9 +95,9 @@ token or changes to standalone release triggers are needed.
 
 ## Product names and compatibility
 
-SwitchZen and ClipboardZen use the current GitHub slugs. The API 1 plugin filenames,
-signing identifiers, catalog names and installation directories keep their original
-product keys. The SDK selects the reviewed module from the tagged ZenApp.json.
+SwitchZen uses the same name for its API 1 plugin, signing identifier, catalog
+entry and installation directory. ClipboardZen retains its existing product key.
+The SDK selects the reviewed module from the tagged ZenApp.json.
 Consumers must update the pinned SDK in their plugin workflows before releasing
 from the renamed repositories. The policy-only ZenKit revision listed in the SDK
 has the same runtime sources and package manifest as the host pin.
