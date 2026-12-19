@@ -1,13 +1,8 @@
 import Foundation
 
-// rawValue is the shipped identity used by preferences, leases and API 1 signatures.
-private let rebrands = [
-    "CmdVZen": (title: "ClipboardZen", repo: "clipboard-zen", previous: "cmd-v-zen")
-]
-
 struct Utility: Hashable, Identifiable {
     let rawValue: String
-    var displayName: String { rebrands[rawValue]?.title ?? rawValue }
+    var displayName: String { rawValue }
     let repo: String
     let summary: String
     let action: String
@@ -23,7 +18,7 @@ struct Utility: Hashable, Identifiable {
     static let bar = Utility(rawValue: "BarZen", repo: "bar-zen",
         summary: "Choose which menu bar icons stay in sight.", action: "Open hidden menu items",
         symbol: "menubar.rectangle", minimumOS: 15)
-    static let clipboard = Utility(rawValue: "CmdVZen", repo: "clipboard-zen",
+    static let clipboard = Utility(rawValue: "ClipboardZen", repo: "clipboard-zen",
         summary: "Search and pin copies. Recording starts off.", action: "Open clipboard history",
         symbol: "doc.on.doc", minimumOS: 14)
     static let allCases: [Utility] = [.switcher, .bar, .clipboard]
@@ -36,7 +31,7 @@ struct PluginRegistry: Codable {
         let permissions: [String]
 
         var app: Utility {
-            Utility(rawValue: name, repo: rebrands[name]?.repo ?? id, summary: summary, action: action, symbol: symbol, minimumOS: minimumOS)
+            Utility(rawValue: name, repo: id, summary: summary, action: action, symbol: symbol, minimumOS: minimumOS)
         }
         var release: PluginRelease { PluginRelease(name: name, version: version, sha256: sha256, api: api) }
 
@@ -53,8 +48,8 @@ struct PluginRegistry: Codable {
                   downloadURL == "https://github.com/thezensuite/\(id)/releases/download/v\(version)/\(release.asset)",
                   name != "ZenSuite" else { throw PluginError.invalid }
             for known in Utility.allCases {
-                let matchesRepo = known.repo == id || rebrands[known.rawValue]?.previous == id
-                let reserved = [known.rawValue, known.displayName].contains { $0.lowercased() == name.lowercased() }
+                let matchesRepo = known.repo == id
+                let reserved = known.rawValue.lowercased() == name.lowercased()
                 if matchesRepo || reserved {
                     guard known.rawValue == name, matchesRepo, minimumOS >= known.minimumOS else { throw PluginError.invalid }
                 }

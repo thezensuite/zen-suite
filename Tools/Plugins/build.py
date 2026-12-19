@@ -81,7 +81,7 @@ class Build:
         preview = {
             "SwitchZen": "Controller(preview: services).settingsView()",
             "BarZen": "BarSettings(model: Manager(preview: services))",
-            "CmdVZen": "Settings(model: Model(defaults: nil, demo: true), services: services)",
+            "ClipboardZen": "Settings(model: Model(defaults: nil, demo: true), services: services)",
             "LayoutZen": "ProductSettings(model: Model(), services: services)"
         }[name]
         entry = work / "Entry.swift"

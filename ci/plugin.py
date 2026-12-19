@@ -89,10 +89,11 @@ def smoke():
     version = os.environ["ZEN_VERSION"]
     binary = TMP / os.environ["ZEN_ASSET"]
     sha = digest(binary)
-    entry = dict(name=PRODUCT, version=version, sha256=sha, api=1)
+    # Match the byte-for-byte preview catalog pinned by Tools/Plugins/build.py.
+    entry = dict(name=PRODUCT, version=version, api=1, sha256=sha)
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
-        (folder / "catalog.json").write_text(json.dumps(dict(plugins=[entry])))
+        (folder / "catalog.json").write_text(json.dumps(dict(plugins=[entry])) + "\n")
         (folder / f"{PRODUCT}-{version}-{sha[:16]}.dylib").write_bytes(binary.read_bytes())
         sp.run([ROOT / "dist/Zen Suite.app/Contents/MacOS/ZenSuite", "--check-plugins", folder], check=True)
 

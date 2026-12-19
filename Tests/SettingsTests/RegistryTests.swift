@@ -24,21 +24,16 @@ final class RegistryTests: XCTestCase {
         XCTAssertThrowsError(try registry([item("OtherZen", "switch-zen")]))
     }
 
-    func testClipboardKeepsItsSignedNameAndKnownRepositoryAlias() throws {
-        let (utility, title, legacy) = (Utility.clipboard, "ClipboardZen", "cmd-v-zen")
-        let prior = item(utility.rawValue, legacy)
-        let current = item(utility.rawValue, utility.repo)
-        let old = try XCTUnwrap(registry([prior]).entry(utility))
-        let new = try XCTUnwrap(registry([current]).entry(utility))
-        XCTAssertEqual(old.app.repo, utility.repo)
-        XCTAssertEqual(old.app.displayName, title)
-        XCTAssertEqual(new.app.id, "com.thezensuite." + utility.rawValue)
-        XCTAssertEqual(old.release, new.release)
-        XCTAssertTrue(new.release.identifier.contains(".plugin." + utility.rawValue + "."))
-        XCTAssertThrowsError(try registry([prior, current]))
-        XCTAssertThrowsError(try registry([item(title, "other-zen")]))
-        XCTAssertThrowsError(try registry([item("OtherZen", legacy)]))
-        XCTAssertThrowsError(try registry([item(title, utility.repo)]))
+    func testClipboardZenUsesOneSignedIdentity() throws {
+        let record = item("ClipboardZen", "clipboard-zen")
+        let entry = try XCTUnwrap(registry([record]).entry(.clipboard))
+        XCTAssertEqual(entry.app.id, "com.thezensuite.ClipboardZen")
+        XCTAssertEqual(entry.app.displayName, "ClipboardZen")
+        XCTAssertEqual(entry.release.asset, "ClipboardZen-1.0.0-plugin-v1-arm64.dylib")
+        XCTAssertTrue(entry.release.identifier.contains(".plugin.ClipboardZen."))
+        XCTAssertThrowsError(try registry([item("ClipboardZen", "other-zen")]))
+        XCTAssertThrowsError(try registry([item("OtherZen", "clipboard-zen")]))
+        XCTAssertThrowsError(try registry([item("ClipBoardZen", "other-zen")]))
     }
 
     func testRejectRedirectsAliasesAndUnsupportedCapabilities() throws {
