@@ -22,7 +22,7 @@ app="$stage/mount/Zen Suite.app"
 codesign --verify --all-architectures --deep --strict "$app"
 ditto "$app" "$stage/Zen Suite.app"
 codesign --verify --all-architectures --deep --strict "$stage/Zen Suite.app"
-for name in LICENSE NOTICE ZenKit-LICENSE Sparkle-LICENSE AltTabZen-NOTICE BarZen-NOTICE CmdVZen-NOTICE; do
+for name in LICENSE NOTICE ZenKit-LICENSE Sparkle-LICENSE SwitchZen-NOTICE BarZen-NOTICE ClipboardZen-NOTICE; do
     test -s "$app/Contents/Resources/$name.txt"
 done
 "$stage/Zen Suite.app/Contents/MacOS/ZenSuite" --check-bundle

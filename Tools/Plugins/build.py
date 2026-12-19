@@ -58,20 +58,30 @@ class Build:
         spec = PLUGINS[name]
         if not re.fullmatch(r"(?:0|[1-9][0-9]{0,5})(?:\.(?:0|[1-9][0-9]{0,5})){2}", version):
             raise ValueError("Invalid plugin version")
-        if PINS["zen-kit"] not in (checkout / "Package.swift").read_text():
+        # This policy-only pin has identical Sources and Package.swift to the host runtime.
+        pins = {PINS["zen-kit"]}
+        if PINS["zen-kit"] == "ecd4b0d5fe8db76eda55b4eb88c61ca8e301ee9b":
+            pins.add("fd52792a31838da902a72d7221cbe4215254e839")
+        lock = json.loads((checkout / "Package.resolved").read_text())
+        sdk, = [p for p in lock["pins"] if p["identity"] == "zen-kit"]
+        revision = sdk["state"]["revision"]
+        if (revision not in pins or sdk["location"] != "https://github.com/thezensuite/zen-kit.git"
+                or f'revision: "{revision}"' not in (checkout / "Package.swift").read_text()):
             raise ValueError(f"{name} requires a different ZenKit SDK")
         src = checkout / "Sources"
         work = self.stage / name
         work.mkdir()
         core = spec["core"]
-        module = spec["module"]
+        module = json.loads((checkout / "ZenApp.json").read_text())["module"]
+        if module != spec["module"]:
+            raise ValueError("Unknown plugin module")
         run("swiftc", *self.target, "-O", "-parse-as-library", "-whole-module-optimization",
             "-emit-object", "-module-name", core, "-emit-module", "-emit-module-path",
             work / f"{core}.swiftmodule", *swift_sources(src / "Core"), "-o", work / "core.o")
         preview = {
-            "AltTabZen": "Controller(preview: services).settingsView()",
+            "SwitchZen": "Controller(preview: services).settingsView()",
             "BarZen": "BarSettings(model: Manager(preview: services))",
-            "CmdVZen": "Settings(model: Model(defaults: nil, demo: true), services: services)"
+            "ClipboardZen": "Settings(model: Model(defaults: nil, demo: true), services: services)"
         }[name]
         entry = work / "Entry.swift"
         entry.write_text(f'''import ZenModule

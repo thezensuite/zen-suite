@@ -8,7 +8,7 @@ try key.publicKey.rawRepresentation.write(to: root.appendingPathComponent("Zen P
 for build in 1...4 {
     let binary = try Data(contentsOf: root.appendingPathComponent("feed/\(build == 3 ? 2 : build).dylib"))
     let data = try JSONSerialization.data(withJSONObject: [
-        "id": "com.thezensuite.AltTabZen", "api": build == 3 ? 99 : 1, "build": build,
+        "id": "com.thezensuite.SwitchZen", "api": build == 3 ? 99 : 1, "build": build,
         "digest": Data(SHA256.hash(data: binary)).base64EncodedString()
     ])
     let envelope = try JSONSerialization.data(withJSONObject: [

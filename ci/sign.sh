@@ -5,7 +5,7 @@ umask 077
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
 [[ "${GITHUB_REF:-}" == refs/heads/main ]]
 case "${GITHUB_REPOSITORY:-}:${1:-host}:${ZEN_PRODUCT:-}" in
-    thezensuite/zen-suite:host:|thezensuite/alt-tab-zen:plugin:AltTabZen|thezensuite/bar-zen:plugin:BarZen|thezensuite/cmd-v-zen:plugin:CmdVZen) ;;
+    thezensuite/zen-suite:host:|thezensuite/switch-zen:plugin:SwitchZen|thezensuite/bar-zen:plugin:BarZen|thezensuite/clipboard-zen:plugin:ClipboardZen) ;;
     *) exit 1 ;;
 esac
 export LC_ALL=C

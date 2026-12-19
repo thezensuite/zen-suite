@@ -192,9 +192,9 @@ final class SuiteTests: XCTestCase {
         let icons = dir.deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Resources/Utilities")
         for utility in Utility.allCases {
-            let url = icons.appendingPathComponent(utility.rawValue + ".png")
+            let url = icons.appendingPathComponent(utility.displayName + ".png")
             let image = try XCTUnwrap(NSImage(contentsOf: url))
-            XCTAssertTrue(image.setName(utility.rawValue))
+            XCTAssertTrue(image.setName(utility.displayName))
         }
         let record = ProcessInfo.processInfo.environment["ZEN_RECORD_SNAPSHOTS"] == "1"
         suite.enable(.switcher)
