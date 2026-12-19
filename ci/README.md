@@ -102,6 +102,6 @@ Consumers must update the pinned SDK in their plugin workflows before releasing
 from the renamed repositories. The policy-only ZenKit revision listed in the SDK
 has the same runtime sources and package manifest as the host pin.
 
-New hosts request `/api/plugins?names=2` and normalize cached legacy repository
-IDs. The unqualified endpoint remains available for earlier hosts. Keep both
-GitHub repository redirects intact for their downloads.
+The host requests `/api/plugins?names=2`. The catalog and local cache must use
+the same product name and repository as the signed plugin. Do not reuse a
+digest from another signing identity.
