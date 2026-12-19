@@ -72,15 +72,14 @@ class Build:
         work = self.stage / name
         work.mkdir()
         core = spec["core"]
-        # Build both historical releases and the renamed SwiftPM library.
         module = json.loads((checkout / "ZenApp.json").read_text())["module"]
-        if module not in (spec["module"], spec.get("legacyModule", spec["module"])):
+        if module != spec["module"]:
             raise ValueError("Unknown plugin module")
         run("swiftc", *self.target, "-O", "-parse-as-library", "-whole-module-optimization",
             "-emit-object", "-module-name", core, "-emit-module", "-emit-module-path",
             work / f"{core}.swiftmodule", *swift_sources(src / "Core"), "-o", work / "core.o")
         preview = {
-            "AltTabZen": "Controller(preview: services).settingsView()",
+            "SwitchZen": "Controller(preview: services).settingsView()",
             "BarZen": "BarSettings(model: Manager(preview: services))",
             "CmdVZen": "Settings(model: Model(defaults: nil, demo: true), services: services)",
             "LayoutZen": "ProductSettings(model: Model(), services: services)"

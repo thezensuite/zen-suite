@@ -11,7 +11,7 @@ public func makePlugin() -> UnsafeMutableRawPointer {
     #else
     let build = 1
     #endif
-    let plugin = LabPlugin(AltTabModule(), build: build) { target in
+    let plugin = LabPlugin(SwitchZenModule(), build: build) { target in
         let trusted = ZenPermissions.live.isTrusted
         var read = false
         if trusted {
@@ -23,7 +23,7 @@ public func makePlugin() -> UnsafeMutableRawPointer {
         let start = Selection.start(active: 0, backwards: false, count: 3)
         guard start == 1 else { return (getpid(), trusted, read, -1) }
         #if WINDOW_LIST
-        // Only the second pinned AltTabZen revision implements this layout.
+        // Only the second pinned SwitchZen revision implements this layout.
         let strip = StripLayout(count: 3, screenWidth: 1440, searching: false)
         let layout = WindowListLayout(strip: strip, screen: CGRect(x: 0, y: 0, width: 1440, height: 900),
                                       visible: 0..<3, selected: start, count: 12)

@@ -47,7 +47,7 @@ struct Store {
         let envelope = try JSONDecoder().decode(Envelope.self, from: raw)
         guard publicKey.isValidSignature(envelope.signature, for: envelope.payload) else { throw Failure.signature }
         let entry = try JSONDecoder().decode(Manifest.self, from: envelope.payload)
-        guard entry.id == "com.thezensuite.AltTabZen", entry.api == 1, entry.build > 0 else {
+        guard entry.id == "com.thezensuite.SwitchZen", entry.api == 1, entry.build > 0 else {
             throw Failure.incompatible
         }
         return entry
@@ -60,7 +60,7 @@ struct Store {
     }
 
     func binary(_ entry: Manifest) -> URL {
-        root.appendingPathComponent("AltTabZen-\(entry.build).dylib")
+        root.appendingPathComponent("SwitchZen-\(entry.build).dylib")
     }
 
     func validate(_ url: URL, _ entry: Manifest) throws {
@@ -69,7 +69,7 @@ struct Store {
         var code: SecStaticCode?
         var rule: SecRequirement?
         let flags = SecCSFlags(rawValue: 0)
-        let requirement = "anchor apple generic and certificate leaf[subject.OU] = \"\(team)\" and identifier \"com.thezensuite.PluginLab.AltTabZen\""
+        let requirement = "anchor apple generic and certificate leaf[subject.OU] = \"\(team)\" and identifier \"com.thezensuite.PluginLab.SwitchZen\""
         guard SecStaticCodeCreateWithPath(url as CFURL, flags, &code) == errSecSuccess, let code,
               SecRequirementCreateWithString(requirement as CFString, flags, &rule) == errSecSuccess,
               let rule, SecStaticCodeCheckValidity(code, flags, rule) == errSecSuccess else {
