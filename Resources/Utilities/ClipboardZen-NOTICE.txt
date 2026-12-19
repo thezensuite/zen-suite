@@ -1,25 +1,25 @@
-AltTabZen
-Copyright (c) 2026 chanjeon-dev
+ClipboardZen
+Copyright (c) 2026 Chan Mok Jeon
 SPDX-License-Identifier: GPL-3.0-only
 
-On 2026-12-15, Libreyn changed the license of AltTabZen to the GNU General
-Public License, version 3 only, starting with v0.5.1. You may redistribute
+On 2026-12-15, Libreyn changed the license of ClipboardZen to the GNU General
+Public License, version 3 only, starting with v0.3.1. You may redistribute
 and modify this program under those terms. It comes without any warranty,
 including the implied warranties of merchantability and fitness for a
 particular purpose. See the accompanying license for details.
 
 For the corresponding source, choose the source archive for your version at
-https://github.com/thezensuite/alt-tab-zen/releases
+https://github.com/thezensuite/clipboard-zen/releases
 Build instructions are in README.md. Package.resolved identifies the
 ZenKit revision. Its Package.swift identifies the Sparkle release.
 The app includes the separate ZenKit and Sparkle license notices.
 
-Earlier releases through v0.5.0 remain under the MIT license.
+Earlier releases through v0.3.0 remain under the MIT license.
 The original notice for code from those releases follows.
 
 MIT License
 
-Copyright (c) 2026 chanjeon-dev
+Copyright (c) 2026 Chan Mok Jeon
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

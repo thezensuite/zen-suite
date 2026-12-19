@@ -1,8 +1,8 @@
 # Zen Suite
 
-One macOS menu bar app for [AltTabZen](https://github.com/thezensuite/alt-tab-zen),
+One macOS menu bar app for [SwitchZen](https://github.com/thezensuite/switch-zen),
 [BarZen](https://github.com/thezensuite/bar-zen) and
-[CmdVZen](https://github.com/thezensuite/cmd-v-zen).
+[ClipboardZen](https://github.com/thezensuite/clipboard-zen).
 The app loads each utility in the same process using [ZenKit](https://github.com/thezensuite/zen-kit).
 
 <!-- zen-downloads -->
@@ -21,7 +21,7 @@ Discover loads compatible apps from the [Plugin Registry](https://thezensuite.co
 Earlier previews keep previously enabled apps, apps you switched off and apps with a saved menu shortcut. Their on/off states are preserved.
 Select an added app in the sidebar to configure it. Right-click the Zen Suite icon for quick actions, Settings and Quit.
 
-Under Menu Bar you can add AltTabZen and CmdVZen shortcuts or hide the Zen Suite icon.
+Under Menu Bar you can add SwitchZen and ClipboardZen shortcuts or hide the Zen Suite icon.
 BarZen keeps its own handle to position and restore hidden items while it runs.
 Reopen Zen Suite from Finder or Spotlight to return to Settings when the Zen Suite icon is hidden.
 
@@ -31,7 +31,7 @@ Older standalone builds may lack the shared lock. Avoid launching them while the
 ## Privacy and permissions
 
 Zen Suite has its own bundle ID, preferences and clipboard storage. It does not import standalone history or permission grants.
-Clipboard recording requires a separate opt-in inside CmdVZen. Turning it off in CmdVZen prevents recording when you add the app again.
+Clipboard recording requires a separate opt-in inside ClipboardZen. Turning it off in ClipboardZen prevents recording when you add the app again.
 Use System to review Accessibility access for window control, menu bar management and direct paste.
 If access is denied, you can still use Settings and disable individual utilities.
 Zen Suite does not register a login item on first launch.
@@ -62,7 +62,7 @@ a new major renders images for review until references are added.
 
 ## Plugin experiment
 
-The [AltTabZen plugin lab](Tools/PluginLab/README.md) tests independent module downloads, Accessibility
+The [SwitchZen plugin lab](Tools/PluginLab/README.md) tests independent module downloads, Accessibility
 and restart-based updates in a separate host. It is excluded from the regular app build.
 
 ## License

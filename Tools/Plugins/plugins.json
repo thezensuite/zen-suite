@@ -1,7 +1,7 @@
 {
-  "AltTabZen": {
-    "repo": "alt-tab-zen",
-    "module": "AltTabModule",
+  "SwitchZen": {
+    "repo": "switch-zen",
+    "module": "SwitchZenModule",
     "core": "DeckCore"
   },
   "BarZen": {
@@ -9,8 +9,8 @@
     "module": "BarModule",
     "core": "Policy"
   },
-  "CmdVZen": {
-    "repo": "cmd-v-zen",
+  "ClipboardZen": {
+    "repo": "clipboard-zen",
     "module": "ClipboardModule",
     "core": "History"
   }

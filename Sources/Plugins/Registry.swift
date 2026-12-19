@@ -1,8 +1,8 @@
 import Foundation
 
-// An application's stable product name binds its preferences, module lease and code signature.
 struct Utility: Hashable, Identifiable {
     let rawValue: String
+    var displayName: String { rawValue }
     let repo: String
     let summary: String
     let action: String
@@ -12,13 +12,13 @@ struct Utility: Hashable, Identifiable {
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
 
-    static let switcher = Utility(rawValue: "AltTabZen", repo: "alt-tab-zen",
+    static let switcher = Utility(rawValue: "SwitchZen", repo: "switch-zen",
         summary: "Switch between apps and find specific windows.", action: "Search apps and windows",
         symbol: "macwindow.on.rectangle", minimumOS: 14)
     static let bar = Utility(rawValue: "BarZen", repo: "bar-zen",
         summary: "Choose which menu bar icons stay in sight.", action: "Open hidden menu items",
         symbol: "menubar.rectangle", minimumOS: 15)
-    static let clipboard = Utility(rawValue: "CmdVZen", repo: "cmd-v-zen",
+    static let clipboard = Utility(rawValue: "ClipboardZen", repo: "clipboard-zen",
         summary: "Search and pin copies. Recording starts off.", action: "Open clipboard history",
         symbol: "doc.on.doc", minimumOS: 14)
     static let allCases: [Utility] = [.switcher, .bar, .clipboard]
@@ -47,8 +47,12 @@ struct PluginRegistry: Codable {
                   icon == "https://thezensuite.com/assets/\(id)-icon.png",
                   downloadURL == "https://github.com/thezensuite/\(id)/releases/download/v\(version)/\(release.asset)",
                   name != "ZenSuite" else { throw PluginError.invalid }
-            for known in Utility.allCases where known.rawValue.lowercased() == name.lowercased() || known.repo == id {
-                guard known.rawValue == name, known.repo == id, minimumOS >= known.minimumOS else { throw PluginError.invalid }
+            for known in Utility.allCases {
+                let matchesRepo = known.repo == id
+                let reserved = known.rawValue.lowercased() == name.lowercased()
+                if matchesRepo || reserved {
+                    guard known.rawValue == name, matchesRepo, minimumOS >= known.minimumOS else { throw PluginError.invalid }
+                }
             }
             try release.check(app)
         }
@@ -67,7 +71,7 @@ struct PluginRegistry: Codable {
         }
         for entry in compatible {
             try entry.validate()
-            guard names.insert(entry.name.lowercased()).inserted, repos.insert(entry.id).inserted else {
+            guard names.insert(entry.name.lowercased()).inserted, repos.insert(entry.app.repo).inserted else {
                 throw PluginError.invalid
             }
         }
@@ -75,14 +79,14 @@ struct PluginRegistry: Codable {
         return Self(schema: 1, plugins: compatible)
     }
 
-    func entry(_ utility: Utility) -> Entry? { plugins.first { $0.app == utility && $0.id == utility.repo } }
+    func entry(_ utility: Utility) -> Entry? { plugins.first { $0.app == utility && $0.app.repo == utility.repo } }
 }
 
 extension PluginSource {
     var usesRegistry: Bool { base.host == "github.com" && localHash == nil }
     func registry() async throws -> PluginRegistry {
         guard usesRegistry else { throw PluginError.invalid }
-        let data = try await fetch(URL(string: "https://thezensuite.com/api/plugins")!, limit: 256 * 1024)
+        let data = try await fetch(URL(string: "https://thezensuite.com/api/plugins?names=2")!, limit: 256 * 1024)
         return try PluginRegistry.parse(data)
     }
 }

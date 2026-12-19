@@ -45,7 +45,7 @@ extension SuiteApp {
             try store.load(app, into: slot)
             guard slot.loaded?.id == app.id, slot.version == entry.version,
                   store.receipt(app).current == entry, slot.checkView() else { throw PluginError.incompatible }
-            print("\(app.rawValue) \(entry.version) installed, loaded, settings verified")
+            print("\(app.displayName) \(entry.version) installed, loaded, settings verified")
         }
         for app in targets {
             try store.remove(app)

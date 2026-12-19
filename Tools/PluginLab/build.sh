@@ -41,32 +41,38 @@ shared ZenCompatibility
 shared ZenSystem -framework Sparkle
 shared ZenUI
 shared ZenModule "$lab/Bridge.swift"
-repo="${ALTTAB_SOURCE:-.build/checkouts/alt-tab-zen}"
+repo="${SWITCHZEN_SOURCE:-.build/checkouts/switch-zen}"
 if ! git -C "$repo" cat-file -e "$v2^{commit}" 2>/dev/null; then
     repo="$out/source.git"
-    git clone --bare --quiet https://github.com/thezensuite/alt-tab-zen.git "$repo"
+    git clone --bare --quiet https://github.com/thezensuite/switch-zen.git "$repo"
 fi
 for n in 1 2; do
     opt=(-D BASELINE)
     if [[ $n == 1 ]]; then rev=$v1; else rev=$v2; opt=(-D WINDOW_LIST); fi
     work="$out/v$n"
     mkdir "$work"
-    git -C "$repo" archive "$rev" Sources Package.swift | tar xf - -C "$work"
+    git -C "$repo" archive "$rev" Sources Package.swift ZenApp.json | tar xf - -C "$work"
     grep -q "$kit" "$work/Package.swift"
     src="$work/Sources"
+    # Normalize only the archived fixture's identity, leaving both revisions intact.
+    product=$(plutil -extract product raw "$work/ZenApp.json")
+    module=$(plutil -extract module raw "$work/ZenApp.json")
+    [[ "$product" =~ ^[A-Za-z]+Zen$ && "$module" =~ ^[A-Za-z]+Module$ ]]
+    sed -i '' "s/$product/SwitchZen/g; s/$module/SwitchZenModule/g" "$src/App/Module.swift" "$src/App/BundleMigration.swift"
+    grep -Fq 'static let current = "com.thezensuite.SwitchZen"' "$src/App/BundleMigration.swift"
     swiftc -target "$target" -parse-as-library -whole-module-optimization -emit-object \
         -module-name DeckCore -emit-module -emit-module-path "$work/DeckCore.swiftmodule" \
         "$src/Core/"*.swift -o "$work/DeckCore.o"
     payload="$out/feed/$n.dylib"
-    swiftc "${flags[@]}" "${libs[@]}" -I "$work" -emit-library -module-name AltTabModule \
+    swiftc "${flags[@]}" "${libs[@]}" -I "$work" -emit-library -module-name SwitchZenModule \
         "${opt[@]}" "$work/DeckCore.o" "$src/"{App,Features,Platform}/*.swift "$lab/Entry.swift" \
-        -Xlinker -install_name -Xlinker "@rpath/AltTabZen.dylib" -o "$payload"
-    codesign --force --timestamp=none --options runtime --identifier com.thezensuite.PluginLab.AltTabZen \
+        -Xlinker -install_name -Xlinker "@rpath/SwitchZen.dylib" -o "$payload"
+    codesign --force --timestamp=none --options runtime --identifier com.thezensuite.PluginLab.SwitchZen \
         --sign "$SIGN_IDENTITY" "$payload"
 done
 # Negative fixture with the right identifier but no signing team.
 cp "$out/feed/2.dylib" "$out/feed/4.dylib"
-codesign --force --sign - --identifier com.thezensuite.PluginLab.AltTabZen "$out/feed/4.dylib"
+codesign --force --sign - --identifier com.thezensuite.PluginLab.SwitchZen "$out/feed/4.dylib"
 swift "$lab/Publish.swift" "$out"
 swiftc "${flags[@]}" "${libs[@]}" "$lab/Host.swift" "$lab/Store.swift" \
     -Xlinker -rpath -Xlinker @executable_path/../Frameworks -o "$app/Contents/MacOS/PluginLab"

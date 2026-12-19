@@ -61,7 +61,7 @@ def run(root, require_ax):
     before = snapshot(app)
     subprocess.run(["codesign", "--verify", "--deep", "--strict", app], check=True)
     deps = subprocess.check_output(["otool", "-L", binary], text=True)
-    require("AltTabZen.dylib" not in deps, "The app must not link the plugin at build time.")
+    require("SwitchZen.dylib" not in deps, "The app must not link the plugin at build time.")
     print("Host SHA256", digest(binary), flush=True)
 
     def launch(build=None, error=None):
@@ -105,7 +105,7 @@ def run(root, require_ax):
             else:
                 require(result.returncode == 0 and pending.is_file(), "No verified payload")
                 require(server.requests == ["/catalog.json", f"/{build}.dylib"], "Unexpected requests")
-                require(digest(installed / f"AltTabZen-{build}.dylib") == digest(server.feed / f"{build}.dylib"),
+                require(digest(installed / f"SwitchZen-{build}.dylib") == digest(server.feed / f"{build}.dylib"),
                         "Installed bytes differ from the signed build")
 
         try:
@@ -119,7 +119,7 @@ def run(root, require_ax):
             download(2)
             require(current.read_bytes() == old, "Download replaced active build too early")
             # A staged file was modified between download and restart. It must not be loaded.
-            candidate = installed / "AltTabZen-2.dylib"
+            candidate = installed / "SwitchZen-2.dylib"
             with candidate.open("ab") as f:
                 f.write(b"!")
             launch(error="digest")

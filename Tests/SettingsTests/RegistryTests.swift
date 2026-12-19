@@ -16,6 +16,26 @@ final class RegistryTests: XCTestCase {
         try PluginRegistry.parse(JSONSerialization.data(withJSONObject:["schema":1,"plugins":list]))
     }
 
+    func testSwitchZenUsesOneSignedIdentity() throws {
+        let entry = try XCTUnwrap(registry([item("SwitchZen", "switch-zen")]).entry(.switcher))
+        XCTAssertEqual(entry.app.id, "com.thezensuite.SwitchZen")
+        XCTAssertEqual(entry.release.asset, "SwitchZen-1.0.0-plugin-v1-arm64.dylib")
+        XCTAssertTrue(entry.release.identifier.contains(".plugin.SwitchZen."))
+        XCTAssertThrowsError(try registry([item("OtherZen", "switch-zen")]))
+    }
+
+    func testClipboardZenUsesOneSignedIdentity() throws {
+        let record = item("ClipboardZen", "clipboard-zen")
+        let entry = try XCTUnwrap(registry([record]).entry(.clipboard))
+        XCTAssertEqual(entry.app.id, "com.thezensuite.ClipboardZen")
+        XCTAssertEqual(entry.app.displayName, "ClipboardZen")
+        XCTAssertEqual(entry.release.asset, "ClipboardZen-1.0.0-plugin-v1-arm64.dylib")
+        XCTAssertTrue(entry.release.identifier.contains(".plugin.ClipboardZen."))
+        XCTAssertThrowsError(try registry([item("ClipboardZen", "other-zen")]))
+        XCTAssertThrowsError(try registry([item("OtherZen", "clipboard-zen")]))
+        XCTAssertThrowsError(try registry([item("ClipBoardZen", "other-zen")]))
+    }
+
     func testRejectRedirectsAliasesAndUnsupportedCapabilities() throws {
         for (key, value) in ["id":"../x", "name":"../AppZen", "downloadURL":"https://example.com",
                              "icon":"file:///secret", "sha256":"0", "architecture":"i386"] {
@@ -23,7 +43,7 @@ final class RegistryTests: XCTestCase {
             invalid[key] = value
             XCTAssertThrowsError(try registry([invalid]))
         }
-        XCTAssertThrowsError(try registry([item("AltTabZen","other-zen")]))
+        XCTAssertThrowsError(try registry([item("SwitchZen","other-zen")]))
         XCTAssertThrowsError(try registry([item(),item()]))
         var incompatible = item()
         incompatible["api"] = 2
