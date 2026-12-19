@@ -9,11 +9,10 @@
     "module": "BarModule",
     "core": "Policy"
   },
-  "CmdVZen": {
+  "ClipboardZen": {
     "repo": "clipboard-zen",
     "module": "ClipboardModule",
-    "core": "History",
-    "displayName": "ClipboardZen"
+    "core": "History"
   },
   "LayoutZen": {
     "repo": "layout-zen",

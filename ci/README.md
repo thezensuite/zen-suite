@@ -95,8 +95,8 @@ token or changes to standalone release triggers are needed.
 
 ## Product names and compatibility
 
-SwitchZen uses the same name for its API 1 plugin, signing identifier, catalog
-entry and installation directory. ClipboardZen retains its existing product key.
+SwitchZen and ClipboardZen each use one name for the API 1 plugin, signing
+identifier, catalog entry and installation directory.
 The SDK selects the reviewed module from the tagged ZenApp.json.
 Consumers must update the pinned SDK in their plugin workflows before releasing
 from the renamed repositories. The policy-only ZenKit revision listed in the SDK

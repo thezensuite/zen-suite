@@ -2,7 +2,7 @@ ClipboardZen
 Copyright (c) 2026 Chan Mok Jeon
 SPDX-License-Identifier: GPL-3.0-only
 
-On 2026-12-15, Libreyn changed the license of CmdVZen to the GNU General
+On 2026-12-15, Libreyn changed the license of ClipboardZen to the GNU General
 Public License, version 3 only, starting with v0.3.1. You may redistribute
 and modify this program under those terms. It comes without any warranty,
 including the implied warranties of merchantability and fitness for a
