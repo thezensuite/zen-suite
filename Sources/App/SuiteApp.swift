@@ -105,6 +105,7 @@ public final class SuiteApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         } else if mainItem == nil {
             mainItem = statusItem("Zen Suite", asset: "SuiteTemplate", symbol: "square.grid.2x2.fill")
         }
+        suite.updateBarIcon(anchor: mainItem)
         for utility in suite.available where utility != .bar {
             if suite.active.contains(utility) && suite.shortcuts.contains(utility) {
                 if extras[utility] == nil {

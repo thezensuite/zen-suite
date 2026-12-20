@@ -185,6 +185,61 @@ final class SuiteTests: XCTestCase {
         await suite.shutdown()
     }
 
+    @MainActor func testOptionalBarShortcutAndLegacyFallback() async throws {
+        let bar = Probe()
+        let suite = try fixture([Probe(), bar])
+        let center = NotificationCenter()
+        suite.add(.bar)
+        XCTAssertFalse(suite.shortcuts.contains(.bar))
+        suite.updateBarIcon(anchor: nil, center: center)
+        XCTAssertTrue(suite.legacyBarIcon)
+        let token = center.addObserver(forName: Notification.Name("com.thezensuite.BarZen.menuIcon.v1"),
+                                       object: nil, queue: nil) { note in
+            guard let request = note.object as? NSMutableDictionary else { return XCTFail() }
+            XCTAssertEqual(request["visible"] as? Bool, false)
+            request["handled"] = true
+        }
+        suite.updateBarIcon(anchor: nil, center: center)
+        center.removeObserver(token)
+        XCTAssertFalse(suite.legacyBarIcon)
+        suite.present(.bar)
+        XCTAssertEqual(bar.events, ["created", "started", "presented"])
+        suite.shortcuts.insert(.bar)
+        let visible = center.addObserver(forName: Notification.Name("com.thezensuite.BarZen.menuIcon.v1"),
+                                         object: nil, queue: nil) { note in
+            let request = note.object as? NSMutableDictionary
+            XCTAssertEqual(request?["visible"] as? Bool, true)
+            request?["handled"] = true
+        }
+        suite.updateBarIcon(anchor: nil, center: center)
+        center.removeObserver(visible)
+        XCTAssertFalse(suite.legacyBarIcon)
+        await suite.disable(.bar)
+        suite.updateBarIcon(anchor: nil, center: center)
+        XCTAssertFalse(suite.legacyBarIcon)
+        XCTAssertEqual(suite.shortcuts, [.bar])
+        let restored = Suite(host: suite.host, defaults: suite.defaults, moduleID: suite.moduleID)
+        XCTAssertEqual(restored.shortcuts, [.bar])
+        await restored.remove(.bar)
+        XCTAssertTrue(restored.shortcuts.isEmpty)
+        await suite.shutdown()
+    }
+
+    @MainActor func testOptionalBarIconSettingsRender() throws {
+        let suite = try fixture([], saved: ["myApps": Utility.allCases.map(\.id)])
+        for visible in [false, true] {
+            suite.shortcuts = visible ? [.bar] : []
+            for dark in [false, true] {
+                let data = try ZenSnapshot.render(SuiteSettings(suite: suite, initial: .secondary), dark: dark)
+                XCTAssertNotNil(NSImage(data: data))
+                if let path = ProcessInfo.processInfo.environment["SUITE_PREVIEW_OUTPUT"] {
+                    try data.write(to: URL(fileURLWithPath:path)
+                        .appendingPathComponent("bar-\(visible)-dark-\(dark).png"))
+                }
+            }
+        }
+    }
+
     @MainActor func testSnapshots() async throws {
         let suite = try fixture([Probe()], saved: ["myApps": [Utility.switcher.id, Utility.clipboard.id]])
         let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()

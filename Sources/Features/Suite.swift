@@ -34,6 +34,22 @@ final class Suite: ObservableObject {
     @Published var shortcuts: Set<Utility> {
         didSet { defaults.set(shortcuts.map(\.id), forKey: "menuItems") }
     }
+    @Published private(set) var legacyBarIcon = false
+
+    // BarZen owns its positioning window even when the shortcut is off.
+    // Ask the loaded session synchronously so older plugins keep their
+    // recovery button and never get a second host-created status item.
+    func updateBarIcon(anchor: NSStatusItem?, center: NotificationCenter = .default) {
+        var legacy = false
+        if active.contains(.bar), !stopping.contains(.bar) {
+            let request: NSMutableDictionary = ["visible": shortcuts.contains(.bar)]
+            if let anchor { request["anchor"] = anchor }
+            center.post(name: Notification.Name("com.thezensuite.BarZen.menuIcon.v1"), object: request)
+            legacy = request["handled"] as? Bool != true
+        }
+        if legacyBarIcon != legacy { legacyBarIcon = legacy }
+    }
+
     let store: PluginStore?
     @Published private(set) var busy = Set<Utility>()
     @Published private(set) var checking = false
@@ -72,7 +88,7 @@ final class Suite: ObservableObject {
         }
         available = choices
         added = restored
-        shortcuts = Set(restored.filter { ids.contains($0.id) && $0 != .bar })
+        shortcuts = Set(restored.filter { ids.contains($0.id) })
         for app in choices where !Utility.allCases.contains(app) {
             try? registerSlot(app)
         }
