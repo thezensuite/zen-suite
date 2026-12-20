@@ -186,8 +186,10 @@ struct SuiteSettings: View {
                                     ZenHint(utility.summary)
                                 }
                                 Spacer(minLength: 0)
-                                if utility.minimumOS > ProcessInfo.processInfo.operatingSystemVersion.majorVersion {
-                                    Text("macOS \(utility.minimumOS)+").foregroundStyle(.secondary)
+                                if let requirement = suite.requirement(for: utility) {
+                                    Text(requirement).font(.callout).foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                        .accessibilityLabel("\(utility.displayName), \(requirement)")
                                 } else if suite.busy.contains(utility) {
                                     ProgressView().controlSize(.small).accessibilityLabel("Downloading")
                                 } else if suite.errors[utility] != nil && !suite.active.contains(utility) {
@@ -229,6 +231,21 @@ struct SuiteSettings: View {
 
     private var overview: some View {
         Form {
+            if !suite.renamed.isEmpty {
+                Section("App name changes") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if suite.renamed.contains(.switcher) {
+                            Text("SwitchZen replaces AltTabZen.")
+                        }
+                        if suite.renamed.contains(.clipboard) {
+                            Text("ClipboardZen replaces CmdVZen.")
+                            ZenHint("Your clipboard history stayed with CmdVZen. Review recording in ClipboardZen → Privacy.")
+                        }
+                        ZenHint("Zen Suite kept your app choices and menu shortcuts. Each new app has its own settings.")
+                        Button("Got It") { suite.dismissNameChanges() }.buttonStyle(.link)
+                    }
+                }
+            }
             Section {
                 if suite.added.isEmpty {
                     Text("Add your first app from Discover.").foregroundStyle(.secondary)
@@ -241,6 +258,9 @@ struct SuiteSettings: View {
                                 Text(utility.displayName).font(.headline)
                                 if let version = suite.version(utility) {
                                     Text(version).font(.caption).foregroundStyle(.secondary)
+                                }
+                                if let requirement = suite.requirement(for: utility) {
+                                    Text(requirement).font(.caption).foregroundStyle(.secondary)
                                 }
                                 Button("Settings…") { suite.destination = .app(utility) }.buttonStyle(.link)
                             }

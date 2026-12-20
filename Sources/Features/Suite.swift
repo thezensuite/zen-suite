@@ -21,11 +21,13 @@ final class Suite: ObservableObject {
 
     let defaults: UserDefaults
     let moduleID: (Utility) -> String
+    private let systemMajor: Int
     @Published private(set) var active = Set<Utility>()
     @Published private(set) var stopping = Set<Utility>()
     @Published private(set) var errors = [Utility: String]()
     @Published var destination: Destination = .suite
     @Published private(set) var added: Set<Utility>
+    @Published private(set) var renamed: Set<Utility>
     var myApps: [Utility] { available.filter(added.contains) }
     var canAdd: Bool { added.count < available.count }
     @Published var hideSuite: Bool {
@@ -61,12 +63,16 @@ final class Suite: ObservableObject {
     private var closing = false
     var refreshIcons: (() -> Void)?
 
-    init(host: ZenModuleHost, defaults: UserDefaults, store: PluginStore? = nil, moduleID: @escaping (Utility) -> String = { $0.id }) {
+    init(host: ZenModuleHost, defaults: UserDefaults, store: PluginStore? = nil,
+         systemMajor: Int = ProcessInfo.processInfo.operatingSystemVersion.majorVersion,
+         moduleID: @escaping (Utility) -> String = { $0.id }) {
         self.store = store
+        self.systemMajor = systemMajor
         automatic = defaults.object(forKey: "automaticPlugins") as? Bool ?? true
         self.moduleID = moduleID
         self.host = host
         self.defaults = defaults
+        renamed = Self.migrateSelections(in: defaults)
         hideSuite = defaults.bool(forKey: "hideSuite")
         let ids = defaults.stringArray(forKey: "menuItems") ?? []
         var choices = Utility.allCases
@@ -92,6 +98,58 @@ final class Suite: ObservableObject {
         for app in choices where !Utility.allCases.contains(app) {
             try? registerSlot(app)
         }
+    }
+
+    private static func migrateSelections(in defaults: UserDefaults) -> Set<Utility> {
+        let saved = defaults.stringArray(forKey: "myApps")
+        let icons = defaults.stringArray(forKey: "menuItems") ?? []
+        let pending = defaults.stringArray(forKey: "renamedApps") ?? []
+        var notice = Set(Utility.replacements.values.filter { pending.contains($0.id) })
+        var migrating = Set<String>()
+        func current(_ values: [String]) -> [String] {
+            var seen = Set<String>()
+            return values.map { Utility.replacements[$0]?.id ?? $0 }.filter { seen.insert($0).inserted }
+        }
+        for (old, utility) in Utility.replacements {
+            // An explicit list, even an empty one, supersedes earlier Boolean flags.
+            // If both names were present, respect the user's newer on/off choice.
+            if let saved {
+                guard saved.contains(old), !saved.contains(utility.id) else { continue }
+            } else {
+                guard defaults.object(forKey: utility.id) == nil, !icons.contains(utility.id),
+                      defaults.object(forKey: old) is Bool || icons.contains(old) else { continue }
+            }
+            migrating.insert(old)
+            notice.insert(utility)
+            if defaults.object(forKey: utility.id) == nil, let enabled = defaults.object(forKey: old) as? Bool {
+                defaults.set(enabled, forKey: utility.id)
+            }
+        }
+        if let saved, saved.contains(where: { Utility.replacements[$0] != nil }) {
+            defaults.set(current(saved), forKey: "myApps")
+        }
+        if icons.contains(where: { Utility.replacements[$0] != nil }) {
+            let retained = icons.filter { Utility.replacements[$0] == nil || migrating.contains($0) }
+            defaults.set(current(retained), forKey: "menuItems")
+        }
+        if !migrating.isEmpty { defaults.set(notice.map(\.id).sorted(), forKey: "renamedApps") }
+        return notice
+    }
+
+    func dismissNameChanges() {
+        renamed.removeAll()
+        defaults.removeObject(forKey: "renamedApps")
+    }
+
+    func requirement(for app: Utility) -> String? {
+        let minimum = max(app.minimumOS, registry?.entry(app)?.minimumOS ?? 0)
+        if app == .bar {
+            let supported = [15, 26].filter { $0 >= minimum }
+            if supported.contains(systemMajor) { return nil }
+            if supported.isEmpty { return "Unavailable on this Mac" }
+            return "macOS " + supported.map(String.init).joined(separator: " or ")
+        }
+        return systemMajor < minimum ? "macOS \(minimum)+" : nil
     }
 
     // ZenKit hosts have an immutable module list. Additional hosts share the original
@@ -147,7 +205,7 @@ final class Suite: ObservableObject {
 
     private func latest(_ app: Utility, store: PluginStore) async throws -> PluginRelease {
         if store.source.usesRegistry, let entry = registry?.entry(app) {
-            guard entry.minimumOS <= ProcessInfo.processInfo.operatingSystemVersion.majorVersion else {
+            guard entry.minimumOS <= systemMajor else {
                 throw PluginError.unsupported(entry.minimumOS)
             }
             return entry.release
@@ -171,6 +229,7 @@ final class Suite: ObservableObject {
     }
 
     func add(_ utility: Utility) {
+        guard !utility.retired, requirement(for: utility) == nil else { return }
         if store == nil { register(utility); return }
         guard !closing, !added.contains(utility), busy.insert(utility).inserted else { return }
         errors[utility] = nil
@@ -181,10 +240,13 @@ final class Suite: ObservableObject {
         defer { busy.remove(app) }
         guard let store else { return }
         do {
-            if ProcessInfo.processInfo.operatingSystemVersion.majorVersion < app.minimumOS {
+            if systemMajor < app.minimumOS {
                 throw PluginError.unsupported(app.minimumOS)
             }
             await refreshRegistry()
+            // Keep installed plugins manageable after an OS upgrade, but never
+            // begin a new download if refreshed requirements rule it out.
+            guard added.contains(app) || requirement(for: app) == nil else { return }
             let entry = try await latest(app, store: store)
             let data = try await store.source.download(entry, for: app)
             guard !closing else { return }
@@ -244,6 +306,9 @@ final class Suite: ObservableObject {
         updates.remove(utility)
         errors[utility] = nil
         shortcuts.remove(utility)
+        if renamed.remove(utility) != nil {
+            defaults.set(renamed.map(\.id).sorted(), forKey: "renamedApps")
+        }
         defaults.removeObject(forKey: utility.id)
         added.remove(utility)
         saveApps()
