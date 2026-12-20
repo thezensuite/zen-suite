@@ -4,6 +4,33 @@ import ZenModule
 import ZenUI
 import ZenSystem
 
+// Removing a status item can clear AppKit's preferred position. A newly
+// inserted item with no position can land behind BarZen's folded divider.
+enum SuiteIconPosition {
+    static let name = "Zen Suite"
+    static let preferred = "NSStatusItem Preferred Position " + name
+    private static let saved = "lastSuiteIconPosition"
+
+    static func remember(in defaults: UserDefaults) {
+        let position = defaults.double(forKey: preferred)
+        if position.isFinite && position > 0 {
+            defaults.set(position, forKey: saved)
+        }
+    }
+
+    static func prepare(in defaults: UserDefaults, barActive: Bool) {
+        guard defaults.object(forKey: preferred) == nil else { return }
+        let position = defaults.double(forKey: saved)
+        if position.isFinite && position > 0 {
+            defaults.set(position, forKey: preferred)
+        } else if barActive {
+            // Older hosts can have no saved position at all. Start on the
+            // clock side of BarZen's default 240-point shortcut position.
+            defaults.set(200.0, forKey: preferred)
+        }
+    }
+}
+
 @MainActor
 public final class SuiteApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var suite: Suite!
@@ -100,10 +127,14 @@ public final class SuiteApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func reconcileIcons() {
         if suite.hideSuite {
             dismiss()
-            if let mainItem { NSStatusBar.system.removeStatusItem(mainItem) }
-            mainItem = nil
+            if let mainItem {
+                SuiteIconPosition.remember(in: suite.defaults)
+                NSStatusBar.system.removeStatusItem(mainItem)
+                self.mainItem = nil
+            }
         } else if mainItem == nil {
-            mainItem = statusItem("Zen Suite", asset: "SuiteTemplate", symbol: "square.grid.2x2.fill")
+            SuiteIconPosition.prepare(in: suite.defaults, barActive: suite.active.contains(.bar))
+            mainItem = statusItem(SuiteIconPosition.name, asset: "SuiteTemplate", symbol: "square.grid.2x2.fill")
         }
         suite.updateBarIcon(anchor: mainItem)
         for utility in suite.available where utility != .bar {

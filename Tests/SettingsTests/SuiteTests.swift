@@ -47,6 +47,34 @@ final class SuiteTests: XCTestCase {
         return Suite(host: host, defaults: defaults, systemMajor: systemMajor, moduleID: { ids[$0] ?? $0.id })
     }
 
+    @MainActor func testSuiteIconReturnsToItsMostRecentPositionAfterRemoval() throws {
+        let defaults = try fixture([]).defaults
+        let key = "NSStatusItem Preferred Position Zen Suite"
+        defaults.set(498, forKey: "NSStatusItem Preferred Position Boundary")
+        for position in [409.0, 327.5] {
+            defaults.set(position, forKey: key)
+            SuiteIconPosition.remember(in: defaults)
+            defaults.removeObject(forKey: key)
+            SuiteIconPosition.prepare(in: defaults, barActive: true)
+            XCTAssertEqual(defaults.double(forKey: key), position)
+        }
+        defaults.set(381, forKey: key)
+        SuiteIconPosition.prepare(in: defaults, barActive: true)
+        XCTAssertEqual(defaults.double(forKey: key), 381)
+        XCTAssertEqual(defaults.double(forKey: "NSStatusItem Preferred Position Boundary"), 498)
+    }
+
+    @MainActor func testMissingSuitePositionOnlyGetsAFallbackWithBarZenActive() throws {
+        let defaults = try fixture([]).defaults
+        let key = SuiteIconPosition.preferred
+        SuiteIconPosition.prepare(in: defaults, barActive: false)
+        XCTAssertNil(defaults.object(forKey: key))
+        SuiteIconPosition.prepare(in: defaults, barActive: true)
+        XCTAssertGreaterThan(defaults.double(forKey: key), 0)
+        XCTAssertLessThan(defaults.double(forKey: key), 240)
+        XCTAssertNil(defaults.object(forKey: "NSStatusItem Preferred Position BarZen"))
+    }
+
     @MainActor func testBarRequirementsApplyToAddAndRetryButKeepExistingInstalls() async throws {
         for major in [14, 15, 16, 26, 27, 28] {
             let permitted = major == 15 || major == 26
