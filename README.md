@@ -16,9 +16,12 @@ The app loads each utility in the same process using [ZenKit](https://github.com
 3. Click the Zen Suite icon to use your apps. Turn a switch off to stop an app and keep it in **My Apps**. Choose **Add Apps…** to return to Discover.
 4. Open **Zen Suite → My Apps** and choose **… → Remove from My Apps** to stop an app and remove its downloaded module. Its preferences and data stay on this Mac. Add it again to resume with those settings.
 
-Discover loads compatible apps from the [Plugin Registry](https://thezensuite.com/api/plugins). Downloads come directly from each app’s GitHub release. Zen Suite checks for plugin updates on launch when automatic updates are enabled. You can also check manually in My Apps. Restart to apply updates. BarZen requires macOS 15 or later.
+Discover loads apps from the [Plugin Registry](https://thezensuite.com/api/plugins). Downloads come directly from each app’s GitHub release. Zen Suite checks for plugin updates on launch when automatic updates are enabled. You can also check manually in My Apps. Restart to apply updates. BarZen manages menu bar items on macOS 15 or 26. On other versions, Discover shows the requirement in place of Add. If you already have BarZen, you can still open its settings, update it or remove it.
 
 Earlier previews keep previously enabled apps, apps you switched off and apps with a saved menu shortcut. Their on/off states are preserved.
+
+If you used AltTabZen or CmdVZen inside Zen Suite, look for SwitchZen or ClipboardZen in **My Apps**. The host carries over your app selections and menu shortcuts. The new plugins have separate settings and data. Clipboard history stays in its original location. Review **Privacy** in ClipboardZen before turning recording on.
+
 Select an added app in the sidebar to configure it. Right-click the Zen Suite icon for quick actions, Settings and Quit.
 
 Under **Menu Bar**, choose which enabled apps get extra icons or hide the Zen Suite icon.

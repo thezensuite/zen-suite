@@ -24,6 +24,44 @@ final class RegistryTests: XCTestCase {
         XCTAssertThrowsError(try registry([item("OtherZen", "switch-zen")]))
     }
 
+    @MainActor func testRetiredCatalogDoesNotRegisterDuplicatePluginsAfterRefreshOrReload() throws {
+        let old = [item("AltTabZen", "alt-tab-zen"), item("CmdVZen", "cmd-v-zen")]
+        let current = Utility.allCases.map { item($0.rawValue, $0.repo) } + [item("LayoutZen", "layout-zen")]
+        let both = try registry(old + current)
+        XCTAssertEqual(both.plugins.map(\.name), ["SwitchZen", "BarZen", "ClipboardZen", "LayoutZen"])
+        let namespace = "test.zen.registry." + UUID().uuidString
+        let prefs = try XCTUnwrap(UserDefaults(suiteName: namespace))
+        defer { prefs.removePersistentDomain(forName: namespace) }
+        let source = PluginSource(base: URL(string: "https://github.com/thezensuite/")!, team: "TESTTEST01", localHash: nil)
+        let store = PluginStore(source: source, root: FileManager.default.temporaryDirectory.appendingPathComponent(namespace))
+        func reopen() throws -> Suite {
+            let services = ZenServices(previewLogin: .off, trusted: false, updates: .unavailable)
+            let host = try ZenModuleHost(modules: Suite.modules(), services: services, namespace: namespace)
+            return Suite(host: host, defaults: prefs, store: store, systemMajor: 27)
+        }
+        let historical = old + [item("BarZen", "bar-zen")]
+        let cached = try JSONSerialization.data(withJSONObject: ["schema": 1, "plugins": historical])
+        for data in [cached, Data("invalid".utf8), nil] {
+            prefs.removePersistentDomain(forName: namespace)
+            prefs.set(data, forKey: "registryV1")
+            prefs.set(["com.thezensuite.AltTabZen", "com.thezensuite.CmdVZen"], forKey: "myApps")
+            prefs.set(["com.thezensuite.AltTabZen"], forKey: "menuItems")
+            let suite = try reopen()
+            XCTAssertEqual(suite.added, [.switcher, .clipboard])
+            XCTAssertEqual(suite.shortcuts, [.switcher])
+            XCTAssertFalse(suite.available.contains(where: \.retired))
+            suite.retry(.bar)
+            XCTAssertTrue(suite.busy.isEmpty)
+            try suite.apply(both)
+            let again = try reopen()
+            XCTAssertEqual(again.available.map(\.rawValue), current.compactMap { $0["name"] as? String })
+            XCTAssertEqual(again.myApps, [.switcher, .clipboard])
+            XCTAssertEqual(again.shortcuts, [.switcher])
+            XCTAssertEqual(again.requirement(for: .bar), "macOS 15 or 26")
+            XCTAssertTrue(again.active.isEmpty)
+        }
+    }
+
     func testClipboardZenUsesOneSignedIdentity() throws {
         let record = item("ClipboardZen", "clipboard-zen")
         let entry = try XCTUnwrap(registry([record]).entry(.clipboard))

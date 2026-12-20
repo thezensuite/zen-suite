@@ -22,6 +22,18 @@ struct Utility: Hashable, Identifiable {
         summary: "Search and pin copies. Recording starts off.", action: "Open clipboard history",
         symbol: "doc.on.doc", minimumOS: 14)
     static let allCases: [Utility] = [.switcher, .bar, .clipboard]
+
+    // Map the host's choices only. An old plugin, its receipt and its data
+    // must never be interpreted as belonging to a different signed identity.
+    static let replacements: [String: Utility] = [
+        "com.thezensuite.AltTabZen": .switcher,
+        "com.thezensuite.CmdVZen": .clipboard
+    ]
+
+    var retired: Bool {
+        Self.replacements.keys.contains { $0.caseInsensitiveCompare(id) == .orderedSame }
+            || repo == "alt-tab-zen" || repo == "cmd-v-zen"
+    }
 }
 
 struct PluginRegistry: Codable {
@@ -75,8 +87,10 @@ struct PluginRegistry: Codable {
                 throw PluginError.invalid
             }
         }
-        guard !compatible.isEmpty else { throw PluginError.missing }
-        return Self(schema: 1, plugins: compatible)
+        // This also applies to cached catalogs saved before the renames.
+        let current = compatible.filter { !$0.app.retired }
+        guard !current.isEmpty else { throw PluginError.missing }
+        return Self(schema: 1, plugins: current)
     }
 
     func entry(_ utility: Utility) -> Entry? { plugins.first { $0.app == utility && $0.app.repo == utility.repo } }

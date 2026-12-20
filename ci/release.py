@@ -119,7 +119,7 @@ def publish(plan):
     if plan["host"]:
         current()
         tag = "v" + plan["version"]
-        notes = ("For Apple Silicon on macOS 14 or later. BarZen requires macOS 15. "
+        notes = ("For Apple Silicon on macOS 14 or later. BarZen requires macOS 15 or 26. "
                  "Open Discover and add only the utilities you need.\n\n"
                  f"[Source archive](https://github.com/{REPO}/archive/refs/tags/{tag}.zip) · "
                  f"[Build instructions](https://github.com/{REPO}/tree/{tag}#build-a-local-preview)")

@@ -30,7 +30,8 @@ private final class Probe: ZenModule {
 }
 
 final class SuiteTests: XCTestCase {
-    @MainActor private func fixture(_ modules: [any ZenModule], saved: [String: Any] = [:]) throws -> Suite {
+    @MainActor private func fixture(_ modules: [any ZenModule], saved: [String: Any] = [:],
+                                    systemMajor: Int = ProcessInfo.processInfo.operatingSystemVersion.majorVersion) throws -> Suite {
         let id = "test.zen." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: id))
         addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: id) }
@@ -43,7 +44,93 @@ final class SuiteTests: XCTestCase {
             let domain = id + ".modules." + probe.id
             addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: domain) }
         }
-        return Suite(host: host, defaults: defaults, moduleID: { ids[$0] ?? $0.id })
+        return Suite(host: host, defaults: defaults, systemMajor: systemMajor, moduleID: { ids[$0] ?? $0.id })
+    }
+
+    @MainActor func testBarRequirementsApplyToAddAndRetryButKeepExistingInstalls() async throws {
+        for major in [14, 15, 16, 26, 27, 28] {
+            let permitted = major == 15 || major == 26
+            let bar = Probe()
+            let suite = try fixture([Probe(), bar], systemMajor: major)
+            XCTAssertEqual(suite.requirement(for: .bar), permitted ? nil : "macOS 15 or 26")
+            XCTAssertNil(suite.requirement(for: .switcher))
+            suite.add(.bar)
+            suite.retry(.bar)
+            XCTAssertEqual(suite.added.contains(.bar), permitted)
+            XCTAssertEqual(suite.active.contains(.bar), permitted)
+            XCTAssertEqual(bar.events.isEmpty, !permitted)
+            XCTAssertTrue(suite.busy.isEmpty)
+            await suite.shutdown()
+        }
+
+        let old = try fixture([Probe(), Probe()], saved: [
+            "myApps": [Utility.bar.id], Utility.bar.id: true
+        ], systemMajor: 27)
+        old.start()
+        XCTAssertTrue(old.active.contains(.bar))
+        XCTAssertNotNil(old.host.settingsView(for: old.moduleID(.bar)))
+        await old.disable(.bar)
+        old.retry(.bar)
+        XCTAssertTrue(old.active.contains(.bar))
+        await old.remove(.bar)
+        old.add(.bar)
+        XCTAssertTrue(old.added.isEmpty)
+        await old.shutdown()
+    }
+
+    @MainActor func testLegacySelectionsMigrateOnlyHostStateOnce() async throws {
+        let oldSwitch = "com.thezensuite.AltTabZen", oldClip = "com.thezensuite.CmdVZen"
+        for explicit in [false, true] {
+            var saved: [String: Any] = [oldSwitch: true, oldClip: false, "menuItems": [oldSwitch]]
+            if explicit { saved["myApps"] = [oldSwitch, oldClip] }
+            let suite = try fixture([Probe(), Probe(), Probe()], saved: saved)
+            XCTAssertEqual(suite.renamed, [.switcher, .clipboard])
+            XCTAssertEqual(suite.myApps, [.switcher, .clipboard])
+            XCTAssertEqual(suite.shortcuts, [.switcher])
+            XCTAssertEqual(suite.defaults.object(forKey: Utility.clipboard.id) as? Bool, false)
+            XCTAssertNil(suite.defaults.object(forKey: "capture"))
+            suite.start()
+            XCTAssertEqual(suite.active, [.switcher])
+            await suite.disable(.switcher)
+            await suite.remove(.clipboard)
+            let again = Suite(host: suite.host, defaults: suite.defaults, moduleID: suite.moduleID)
+            XCTAssertEqual(again.renamed, [.switcher])
+            again.dismissNameChanges()
+            XCTAssertTrue(again.renamed.isEmpty)
+            XCTAssertNil(again.defaults.object(forKey: "renamedApps"))
+            again.start()
+            XCTAssertEqual(again.myApps, [.switcher])
+            XCTAssertTrue(again.active.isEmpty)
+            XCTAssertEqual(again.shortcuts, [.switcher])
+            await again.shutdown()
+        }
+    }
+
+    @MainActor func testNewSelectionAndRemovalWinOverRetiredFlags() throws {
+        let old = "com.thezensuite.AltTabZen"
+        let current = Utility.switcher.id
+        let both = try fixture([], saved: [
+            "myApps": [old, current], "menuItems": [current, old], current: false, old: true
+        ])
+        XCTAssertEqual(both.myApps, [.switcher])
+        XCTAssertEqual(both.defaults.stringArray(forKey: "myApps"), [current])
+        XCTAssertEqual(both.defaults.stringArray(forKey: "menuItems"), [current])
+        XCTAssertFalse(both.defaults.bool(forKey: current))
+        XCTAssertTrue(both.renamed.isEmpty)
+        let hidden = try fixture([], saved: [
+            "myApps": [old, current], "menuItems": [old], current: false, old: true
+        ])
+        XCTAssertTrue(hidden.shortcuts.isEmpty)
+        XCTAssertEqual(hidden.defaults.stringArray(forKey: "menuItems"), [])
+        let flagsOnly = try fixture([], saved: ["menuItems": [old], old: true, current: false])
+        XCTAssertTrue(flagsOnly.shortcuts.isEmpty)
+        XCTAssertTrue(flagsOnly.renamed.isEmpty)
+        let removed = try fixture([], saved: ["myApps": [String](), "menuItems": [old], old: true])
+        XCTAssertTrue(removed.renamed.isEmpty)
+        XCTAssertEqual(removed.defaults.stringArray(forKey: "menuItems"), [])
+        XCTAssertTrue(removed.myApps.isEmpty)
+        XCTAssertTrue(removed.shortcuts.isEmpty)
+        XCTAssertNil(removed.defaults.object(forKey: current))
     }
 
     @MainActor func testRealModulesAreInertOnFirstLaunch() async throws {
@@ -141,7 +228,7 @@ final class SuiteTests: XCTestCase {
 
     @MainActor func testRemovingOneAppPreservesItsSettingsAndOtherSessions() async throws {
         let first = Probe(), second = Probe()
-        let suite = try fixture([first, second])
+        let suite = try fixture([first, second], systemMajor: 26)
         suite.add(.bar)
         suite.add(.switcher)
         XCTAssertEqual(suite.myApps, [.switcher, .bar])
@@ -187,7 +274,7 @@ final class SuiteTests: XCTestCase {
 
     @MainActor func testOptionalBarShortcutAndLegacyFallback() async throws {
         let bar = Probe()
-        let suite = try fixture([Probe(), bar])
+        let suite = try fixture([Probe(), bar], systemMajor: 26)
         let center = NotificationCenter()
         suite.add(.bar)
         XCTAssertFalse(suite.shortcuts.contains(.bar))
