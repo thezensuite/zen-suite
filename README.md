@@ -21,8 +21,8 @@ Discover loads compatible apps from the [Plugin Registry](https://thezensuite.co
 Earlier previews keep previously enabled apps, apps you switched off and apps with a saved menu shortcut. Their on/off states are preserved.
 Select an added app in the sidebar to configure it. Right-click the Zen Suite icon for quick actions, Settings and Quit.
 
-Under Menu Bar you can add SwitchZen and ClipboardZen shortcuts or hide the Zen Suite icon.
-BarZen keeps its own handle to position and restore hidden items while it runs.
+Under **Menu Bar**, choose which enabled apps get extra icons or hide the Zen Suite icon.
+BarZen opens from the Zen Suite panel even with its extra icon off. Turn on **BarZen** under **Extra icons for enabled apps** for direct access. Older BarZen plugins keep their recovery button until updated and restarted.
 Reopen Zen Suite from Finder or Spotlight to return to Settings when the Zen Suite icon is hidden.
 
 The suite remembers enabled utilities across launches. Disable a utility before switching back to its standalone app.

@@ -290,14 +290,16 @@ struct SuiteSettings: View {
             } footer: { ZenHint("Open Zen Suite from Finder or Spotlight to return to Settings at any time.") }
             if !suite.added.isEmpty {
                 Section {
-                    ForEach(suite.myApps.filter { $0 != .bar }) { utility in
-                        Toggle(utility.displayName, isOn: Binding(get: { suite.shortcuts.contains(utility) }, set: { value in
-                            if value { suite.shortcuts.insert(utility) } else { suite.shortcuts.remove(utility) }
-                            suite.refreshIcons?()
-                        }))
-                    }
-                    if suite.added.contains(.bar) {
-                        ZenHint("BarZen keeps its own menu bar handle while enabled so you can reach and restore hidden items.")
+                    ForEach(suite.myApps) { utility in
+                        if utility == .bar && suite.legacyBarIcon {
+                            Toggle(utility.displayName, isOn: .constant(true)).disabled(true)
+                            ZenHint("Update BarZen and restart Zen Suite to hide its icon.")
+                        } else {
+                            Toggle(utility.displayName, isOn: Binding(get: { suite.shortcuts.contains(utility) }, set: { value in
+                                if value { suite.shortcuts.insert(utility) } else { suite.shortcuts.remove(utility) }
+                                suite.refreshIcons?()
+                            }))
+                        }
                     }
                 } header: { Text("Extra icons for enabled apps") }
             }
