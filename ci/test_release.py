@@ -30,6 +30,59 @@ class ReleaseTests(unittest.TestCase):
         files.append({"filename": "Sources/Launcher/main.swift"})
         self.assertFalse(r.sdk_only(data))
 
+    def test_manual_promotion_needs_exact_signed_smoke_run(self):
+        plan = dict(host=True, sha="a"*40, version="0.1.6", previous="v0.1.5")
+        run = dict(head_repository=dict(full_name=r.REPO, id=1500789997), head_branch="main",
+                   path=".github/workflows/release.yml", head_sha=plan["sha"], conclusion="success",
+                   event="workflow_run", run_attempt=2)
+        jobs = [dict(name=n, conclusion="success") for n in ("sign", "smoke")]
+        item = dict(id=17, expired=False, name="verified-2-" + "f"*64 + "-" + r.binding(plan))
+        def verify(source=run, checks=jobs, artifacts=None, target=plan):
+            with patch.object(r, "api", side_effect=[source, dict(jobs=checks),
+                              dict(artifacts=[item] if artifacts is None else artifacts)]):
+                return r.approved_artifact(target, "72")
+        self.assertEqual(verify(), (17, "f"*64))
+        for bad in [dict(source=dict(run, head_sha="b"*40)), dict(checks=jobs[:1]),
+                    dict(artifacts=[dict(item, expired=True)]), dict(artifacts=[item, item]),
+                    dict(source=dict(run, run_attempt=3)), dict(target=dict(plan, version="0.1.7"))]:
+            with self.assertRaises(ValueError):
+                verify(**bad)
+        workflow = (r.ROOT / ".github/workflows/release.yml").read_text()
+        before, publish = workflow.split("\n  publish:\n")
+        self.assertNotIn("contents: write", before)
+        self.assertIn("github.event_name == 'workflow_dispatch' && inputs.operation == 'publish'", publish)
+        self.assertNotIn("secrets.", publish)
+        self.assertIn("run-id: ${{ inputs.rehearsal }}", publish)
+
+    def test_promote_compares_draft_and_public_assets(self):
+        path = self.tmp / "host.dmg"
+        path.write_bytes(b"checked")
+        asset = dict(id=2, name=path.name, digest="sha256:" + r.digest(path), state="uploaded")
+        draft = dict(id=4, draft=True, prerelease=False, tag_name="v1.0.0",
+                     target_commitish="a"*40, assets=[asset])
+        args = ("v1.0.0", "a"*40, [path], dict(id=3))
+        for bad in [dict(draft=False), dict(assets=[]), dict(assets=[asset, asset]),
+                    dict(assets=[dict(asset, digest="bad")]), dict(target_commitish="b"*40)]:
+            with patch.object(r, "api", return_value=[dict(draft, **bad)]), patch.object(r, "gh") as gh:
+                with self.assertRaises(ValueError):
+                    r.promote(*args)
+                gh.assert_not_called()
+        for content, fresh, ok in [(b"changed", draft, False), (b"checked", dict(draft, assets=[]), False),
+                                   (b"checked", draft, True)]:
+            replies = [[draft], [], dict(id=3), fresh, dict(id=4), dict(sha="a"*40)]
+            with patch.object(r, "api", side_effect=replies), patch.object(r, "current", return_value=args[1]), \
+                    patch.object(r.sp, "check_output", return_value=content), patch.object(r, "gh") as gh, \
+                    patch.object(r, "verify_uploads") as verify:
+                if ok:
+                    r.promote(*args)
+                    gh.assert_called_once()
+                    self.assertIn("draft=false", gh.call_args.args)
+                    verify.assert_called_once_with(args[0], args[2])
+                else:
+                    with self.assertRaises(ValueError):
+                        r.promote(*args)
+                    gh.assert_not_called()
+
     def test_initial(self):
         result = self.run_plan()
         self.assertTrue(result["host"])

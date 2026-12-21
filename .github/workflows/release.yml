@@ -6,11 +6,22 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
-      rehearse:
-        description: Verify signing and notarization without publishing
-        type: boolean
-        default: true
+      operation:
+        description: Publish only promotes a successful signed rehearsal
+        type: choice
+        options: [rehearse, publish]
+        default: rehearse
+      rehearsal:
+        description: Approved successful run ID for publication
+        type: string
+      expected_sha:
+        description: Full reviewed main SHA for publication
+        type: string
+      previous:
+        description: Previous stable tag including v for publication
+        type: string
 
+run-name: "${{ inputs.operation || 'rehearse' }} · ${{ github.sha }}"
 permissions: {}
 concurrency:
   group: suite-release
@@ -19,7 +30,8 @@ concurrency:
 jobs:
   plan:
     if: >-
-      github.repository == 'thezensuite/zen-suite' && github.ref == 'refs/heads/main' &&
+      github.repository == 'thezensuite/zen-suite' && github.repository_id == '1500789997' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
       (github.event_name != 'workflow_run' ||
        (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' &&
         github.event.workflow_run.head_sha == github.sha))
@@ -28,6 +40,7 @@ jobs:
     outputs:
       needed: ${{ steps.plan.outputs.needed }}
       plan: ${{ steps.plan.outputs.plan }}
+      binding: ${{ steps.plan.outputs.binding }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with: {persist-credentials: false}
@@ -37,15 +50,12 @@ jobs:
         run: |
           set -euo pipefail
           status=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs?branch=main&event=push&head_sha=$GITHUB_SHA" --jq '.workflow_runs[0].conclusion')
-          if [[ "$status" != success ]]; then
-            echo "Waiting for successful main checks."
-            exit 0
-          fi
+          test "$status" = success
           python3 -B ci/release.py plan
 
   ready:
     needs: plan
-    if: needs.plan.outputs.needed == 'true'
+    if: needs.plan.outputs.needed == 'true' && (github.event_name == 'workflow_run' || inputs.operation == 'rehearse')
     runs-on: ubuntu-latest
     environment: release
     outputs:
@@ -58,7 +68,8 @@ jobs:
           echo "ready=$READY" >> "$GITHUB_OUTPUT"
           if [[ "$READY" != true ]]; then
             echo "::warning::Release is pending registration of the protected signing credentials."
-            echo "No release published. Complete the release environment setup." >> "$GITHUB_STEP_SUMMARY"
+            echo "Complete environment setup before rehearsal." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
           fi
 
   candidate:
@@ -159,7 +170,7 @@ jobs:
       - id: upload
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: verified-${{ github.run_attempt }}
+          name: verified-${{ github.run_attempt }}-${{ steps.pack.outputs.digest }}-${{ needs.plan.outputs.binding }}
           path: ${{ runner.temp }}/verified.zip
           if-no-files-found: error
           retention-days: 7
@@ -189,27 +200,40 @@ jobs:
           ci/smoke.sh
 
   publish:
-    if: github.event_name != 'workflow_dispatch' || !inputs.rehearse
-    needs: [plan, sign, smoke]
-    runs-on: ubuntu-latest
+    needs: plan
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.operation == 'publish' &&
+      github.ref == 'refs/heads/main' && github.ref_protected
+    runs-on: ubuntu-24.04
     permissions: {actions: read, contents: write}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with: {persist-credentials: false}
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with:
-          artifact-ids: ${{ needs.sign.outputs.artifact }}
-          github-token: ${{ github.token }}
-          merge-multiple: true
-          path: ${{ runner.temp }}
-      - name: Promote the verified bytes only
+      - id: approved
+        name: Check the approved main commit and successful smoke test
         env:
-          PLAN: ${{ needs.plan.outputs.plan }}
-          DIGEST: ${{ needs.sign.outputs.digest }}
           GH_TOKEN: ${{ github.token }}
+          PLAN: ${{ needs.plan.outputs.plan }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          PREVIOUS: ${{ inputs.previous }}
+          REHEARSAL: ${{ inputs.rehearsal }}
         run: |
           set -euo pipefail
           printf '%s' "$PLAN" > "$RUNNER_TEMP/plan.json"
+          python3 -B ci/release.py promotion
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          artifact-ids: ${{ steps.approved.outputs.artifact }}
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.rehearsal }}
+          merge-multiple: true
+          path: ${{ runner.temp }}
+      - name: Check the approved digest and verify draft bytes before publication
+        env:
+          DIGEST: ${{ steps.approved.outputs.digest }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
           test "$(sha256sum "$RUNNER_TEMP/verified.zip" | cut -d' ' -f1)" = "$DIGEST"
           unzip -q "$RUNNER_TEMP/verified.zip" -d "$RUNNER_TEMP/final"
           python3 -B ci/release.py publish
