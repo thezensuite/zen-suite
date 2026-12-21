@@ -42,7 +42,45 @@ def candidate():
     return dict(product=PRODUCT, version=tag[1:], sha=sha, asset=name, release=str(data["id"])), data["assets"]
 
 
+def rehearsal(run_id):
+    """Only sign the current protected source after a standalone rehearsal."""
+    sha = os.environ["GITHUB_SHA"]
+    require(os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch" and
+            os.environ["GITHUB_REF"] == "refs/heads/main" and
+            os.environ["GITHUB_REF_PROTECTED"] == "true" and
+            re.fullmatch(r"[1-9][0-9]{0,18}", run_id), "Expected a protected rehearsal")
+    require(api("commits/main")["sha"] == sha, "Main moved")
+    route = "actions/runs/" + run_id
+    run = api(route)
+    layout = PRODUCT == "LayoutZen"
+    workflow = "release.yml" if layout else "build.yml"
+    require(run["event"] == "workflow_dispatch" and run["head_repository"]["full_name"] == REPO and
+            run["path"] == ".github/workflows/" + workflow and run["head_branch"] == "main" and
+            run["head_sha"] == sha and run["conclusion"] == "success" and
+            run["display_title"] == "rehearse · " + sha, "Wrong standalone run")
+    attempt = int(run["run_attempt"])
+    jobs = api(f"{route}/attempts/{attempt}/jobs?per_page=100")["jobs"]
+    passed = {j["name"] for j in jobs if j["conclusion"] == "success"}
+    prefix = "" if layout else "deliver / "
+    require(prefix + "sign" in passed and prefix + "publish" not in passed, "Missing standalone signature")
+    artifacts = api(route + "/artifacts?per_page=100")["artifacts"]
+    require(len([a for a in artifacts if not a["expired"] and
+                 re.fullmatch(f"verified-{attempt}-[a-f0-9]{{64}}", a["name"])]) == 1,
+            "Expected one live verified artifact")
+    # Reserve a non-release version for this isolated load test. No release ID
+    # is returned, so this plan cannot authorize an attachment.
+    return dict(product=PRODUCT, version="0.0.0", sha=sha, asset=f"{PRODUCT}-0.0.0-plugin-v1-arm64.dylib")
+
+
+def output(item):
+    with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+        for key, value in item.items():
+            print(f"{key}={value}", file=out)
+
+
 def plan():
+    if os.environ.get("ZEN_PLUGIN_OPERATION") == "rehearse":
+        return output(rehearsal(os.environ["ZEN_STANDALONE_RUN"]))
     if os.environ.get("GITHUB_EVENT_NAME") == "workflow_run":
         event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["workflow_run"]
         require(event["head_repository"]["full_name"] == REPO and event["conclusion"] == "success",
@@ -64,9 +102,7 @@ def plan():
     if any(a["name"] == item["asset"] for a in assets):
         print("Plugin already exists. No assets changed.")
         return
-    with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-        for key, value in item.items():
-            print(f"{key}={value}", file=out)
+    output(item)
 
 
 def stage():

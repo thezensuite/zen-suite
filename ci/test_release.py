@@ -107,6 +107,35 @@ class ReleaseTests(unittest.TestCase):
         self.assertTrue(result["host"])
         self.assertEqual(result["version"], "0.1.1")
 
+    def test_plugin_rehearsal_cannot_supply_a_release_id(self):
+        import importlib.util
+        sha = "a" * 40
+        for slug in ["layout-zen", "switch-zen", "clipboard-zen", "bar-zen"]:
+            repo = "thezensuite/" + slug
+            layout = slug == "layout-zen"
+            env = dict(GITHUB_REPOSITORY=repo, GITHUB_REF="refs/heads/main", GITHUB_REF_PROTECTED="true",
+                       RUNNER_TEMP=str(self.tmp), GITHUB_SHA=sha, GITHUB_EVENT_NAME="workflow_dispatch")
+            with patch.dict(r.os.environ, env):
+                spec = importlib.util.spec_from_file_location("plugin", r.ROOT / "ci/plugin.py")
+                plugin = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(plugin)
+                run = dict(head_sha=sha, head_repository=dict(full_name=repo), head_branch="main",
+                           event="workflow_dispatch", run_attempt=2, display_title="rehearse · " + sha,
+                           path=".github/workflows/" + ("release.yml" if layout else "build.yml"),
+                           conclusion="success")
+                job = dict(name="sign" if layout else "deliver / sign", conclusion="success")
+                artifact = dict(name="verified-2-" + "b"*64, expired=False)
+                def check():
+                    with patch.object(plugin, "api", side_effect=[dict(sha=sha), run, dict(jobs=[job]),
+                                                                  dict(artifacts=[artifact])]):
+                        return plugin.rehearsal("431")
+                self.assertNotIn("release", check())
+                for obj, change in [(run, dict(head_sha="c"*40)), (run, dict(event="pull_request")),
+                                    (job, dict(conclusion="skipped")), (artifact, dict(expired=True)),
+                                    (run, dict(display_title="publish · " + sha))]:
+                    with patch.dict(obj, change), self.assertRaises(ValueError):
+                        check()
+
     def test_invalid_paths_and_versions(self):
         for value in ("../1.0.0", "1.0.0-rc", "01.0.0", "1.1000.0"):
             with self.assertRaises(ValueError):
