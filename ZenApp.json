@@ -4,7 +4,7 @@
   "repository": "thezensuite/zen-suite",
   "bundleID": "com.thezensuite.ZenSuite",
   "primaryTab": "My Apps",
-  "secondaryTab": "Menu Bar",
+  "secondaryTab": null,
   "symbol": "Mark.svg",
   "minimumSystem": "14.0",
   "capabilities": ["login", "accessibility", "updates"],

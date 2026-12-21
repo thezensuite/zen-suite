@@ -3,7 +3,7 @@ import ZenModule
 import ZenSystem
 
 enum Destination: Equatable {
-    case suite, discover, app(Utility)
+    case suite, system, app(Utility)
 }
 
 @MainActor
@@ -38,6 +38,29 @@ final class Suite: ObservableObject {
     }
     @Published private(set) var legacyBarIcon = false
 
+    func menuIconEnabled(_ app: Utility) -> Bool {
+        shortcuts.contains(app) || (app == .bar && legacyBarIcon)
+    }
+
+    var previewIcons: [Utility] {
+        myApps.filter { active.contains($0) && menuIconEnabled($0) }
+    }
+
+    func canChangeIcon(_ app: Utility) -> Bool {
+        active.contains(app) && !stopping.contains(app) && !(app == .bar && legacyBarIcon)
+    }
+
+    func setMenuIcon(_ visible: Bool, for app: Utility) {
+        guard canChangeIcon(app), visible != shortcuts.contains(app) else { return }
+        if visible { shortcuts.insert(app) } else { shortcuts.remove(app) }
+        refreshIcons?()
+    }
+
+    func canEnable(_ app: Utility) -> Bool {
+        !closing && !busy.contains(app) && !stopping.contains(app)
+            && (added.contains(app) || requirement(for: app) == nil)
+    }
+
     // BarZen owns its positioning window even when the shortcut is off.
     // Ask the loaded session synchronously so older plugins keep their
     // recovery button and never get a second host-created status item.
@@ -60,6 +83,7 @@ final class Suite: ObservableObject {
     @Published private(set) var downloading: Utility?
     @Published private(set) var restartFailed = false
     @Published private(set) var failedDownloads = Set<Utility>()
+    @Published var confirmRestart = false
     var relaunch: (() throws -> Void)?
     private var lastCheck: Date?
     private var schedule: Task<Void, Never>?
@@ -185,6 +209,7 @@ final class Suite: ObservableObject {
         registry = checked
         defaults.set(data, forKey: "registryV1")
         available = checked.plugins.map(\.app) + Utility.allCases.filter { checked.entry($0) == nil && added.contains($0) }
+        if case .app(let selected) = destination, !available.contains(selected) { destination = .suite }
     }
 
     func refreshRegistry(force: Bool = false) async {
@@ -321,11 +346,16 @@ final class Suite: ObservableObject {
         if ready.isEmpty { restartFailed = false }
     }
 
-    func downloadUpdates(automatically: Bool = false) async {
+    func canDownload(_ app: Utility) -> Bool {
+        !closing && !checking && downloading == nil && candidates[app] != nil
+            && added.contains(app) && !busy.contains(app) && !stopping.contains(app)
+    }
+
+    func downloadUpdates(only selected: Utility? = nil, automatically: Bool = false) async {
         guard let store, !closing, downloading == nil, !candidates.isEmpty,
               automatically || !checking else { return }
         defer { downloading = nil }
-        for app in myApps {
+        for app in myApps where selected == nil || selected == app {
             guard !closing, !automatically || automatic else { break }
             guard let entry = candidates[app], !busy.contains(app), !stopping.contains(app) else { continue }
             downloading = app
@@ -378,7 +408,6 @@ final class Suite: ObservableObject {
         defaults.removeObject(forKey: utility.id)
         added.remove(utility)
         saveApps()
-        if added.isEmpty { destination = .discover }
     }
 
     func start() {

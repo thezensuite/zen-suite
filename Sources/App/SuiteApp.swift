@@ -270,7 +270,7 @@ public final class SuiteApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard !quitting, let suite else { return }
         dismiss()
         Task { await suite.checkUpdates() }
-        suite.destination = page ?? (suite.added.isEmpty ? .discover : .suite)
+        suite.destination = page ?? .suite
         if window == nil {
             window = ZenSettingsWindow.make(product: "Zen Suite", delegate: self) { SuiteSettings(suite: suite) }
         }

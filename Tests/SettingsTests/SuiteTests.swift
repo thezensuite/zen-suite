@@ -244,7 +244,7 @@ final class SuiteTests: XCTestCase {
         suite.destination = .app(.switcher)
         await suite.remove(.switcher)
         XCTAssertEqual(probe.events.suffix(3), ["created", "started", "stopped"])
-        XCTAssertEqual(suite.destination, .discover)
+        XCTAssertEqual(suite.destination, .suite)
         XCTAssertTrue(suite.myApps.isEmpty)
         XCTAssertTrue(suite.shortcuts.isEmpty)
         XCTAssertFalse(suite.host.isEnabled(probe.id))
@@ -341,12 +341,13 @@ final class SuiteTests: XCTestCase {
         await suite.shutdown()
     }
 
-    @MainActor func testOptionalBarIconSettingsRender() throws {
-        let suite = try fixture([], saved: ["myApps": Utility.allCases.map(\.id)])
+    @MainActor func testOptionalBarIconSettingsRender() async throws {
+        let suite = try fixture([Probe(), Probe()], systemMajor: 26)
+        suite.add(.bar)
         for visible in [false, true] {
             suite.shortcuts = visible ? [.bar] : []
             for dark in [false, true] {
-                let data = try ZenSnapshot.render(SuiteSettings(suite: suite, initial: .secondary), dark: dark)
+                let data = try ZenSnapshot.render(SuiteSettings(suite: suite), dark: dark)
                 XCTAssertNotNil(NSImage(data: data))
                 if let path = ProcessInfo.processInfo.environment["SUITE_PREVIEW_OUTPUT"] {
                     try data.write(to: URL(fileURLWithPath:path)
@@ -354,6 +355,51 @@ final class SuiteTests: XCTestCase {
                 }
             }
         }
+        await suite.shutdown()
+    }
+
+    @MainActor func testSingleUpdateLeavesOtherAppsAndNavigationAlone() async throws {
+        let (suite, _) = try updateFixture()
+        suite.destination = .app(.bar)
+        await suite.checkUpdates(manual: true)
+        XCTAssertTrue(suite.canDownload(.clipboard))
+        XCTAssertFalse(suite.canDownload(.bar))
+        await suite.downloadUpdates(only: .clipboard)
+        XCTAssertEqual(suite.ready, [.clipboard])
+        XCTAssertEqual(Set(suite.candidates.keys), [.switcher])
+        XCTAssertNil(suite.store?.receipt(.switcher).pending)
+        XCTAssertEqual(suite.destination, .app(.bar))
+        await suite.downloadUpdates(only: .clipboard)
+        XCTAssertNil(suite.store?.receipt(.switcher).pending)
+        await suite.downloadUpdates()
+        XCTAssertEqual(suite.ready, [.clipboard, .switcher])
+        await suite.shutdown()
+    }
+
+    @MainActor func testPreviewMirrorsEnabledShortcutsAndLegacyBarIcon() async throws {
+        let suite = try fixture([Probe(), Probe(), Probe()], systemMajor: 26)
+        var changes = 0
+        suite.refreshIcons = { changes += 1 }
+        suite.setMenuIcon(true, for: .switcher)
+        XCTAssertEqual(changes, 0)
+        XCTAssertTrue(suite.previewIcons.isEmpty)
+        suite.retry(.switcher)
+        suite.setMenuIcon(true, for: .switcher)
+        XCTAssertEqual(changes, 2)
+        XCTAssertEqual(suite.previewIcons, [.switcher])
+        await suite.disable(.switcher)
+        XCTAssertTrue(suite.previewIcons.isEmpty)
+        XCTAssertTrue(suite.shortcuts.contains(.switcher))
+        suite.retry(.switcher)
+        suite.retry(.bar)
+        suite.updateBarIcon(anchor: nil, center: NotificationCenter())
+        XCTAssertFalse(suite.canChangeIcon(.bar))
+        suite.setMenuIcon(false, for: .bar)
+        XCTAssertEqual(suite.previewIcons, [.switcher, .bar])
+        suite.setMenuIcon(false, for: .switcher)
+        XCTAssertEqual(suite.previewIcons, [.bar])
+        XCTAssertTrue(suite.shortcuts.isEmpty)
+        await suite.shutdown()
     }
 
     // Use a pinned, local catalog and synthetic receipts. No executable is loaded.
@@ -461,10 +507,11 @@ final class SuiteTests: XCTestCase {
             XCTAssertTrue(image.setName(app.displayName))
             registered.append(image)
         }
-        if NSImage(named: "SuiteTemplate") == nil {
-            let file = icons.deletingLastPathComponent().appendingPathComponent("SuiteTemplate@2x.png")
+        for name in ["SuiteTemplate"] + Utility.allCases.map({ $0.displayName + "Template" }) where NSImage(named: name) == nil {
+            let folder = name == "SuiteTemplate" ? icons.deletingLastPathComponent() : icons
+            let file = folder.appendingPathComponent(name + "@2x.png")
             let image = try XCTUnwrap(NSImage(contentsOf: file))
-            XCTAssertTrue(image.setName("SuiteTemplate"))
+            XCTAssertTrue(image.setName(name))
             registered.append(image)
         }
         return registered
@@ -474,6 +521,8 @@ final class SuiteTests: XCTestCase {
         let (suite, base) = try updateFixture()
         let registered = try registerSettingsIcons()
         defer { for image in registered { image.setName(nil) } }
+        suite.setMenuIcon(true, for: .switcher)
+        suite.setMenuIcon(true, for: .clipboard)
         var navigation = [Bool: Data]()
         var footer = [Bool: Data]()
         for state in ["idle", "available", "partial", "ready"] {
@@ -493,14 +542,14 @@ final class SuiteTests: XCTestCase {
                 let data = try ZenSnapshot.render(SuiteSettings(suite: suite), dark: dark)
                 // Compare the sidebar against the idle render on this OS and appearance.
                 let image = try XCTUnwrap(NSBitmapImageRep(data: data)?.cgImage)
-                let scale = CGFloat(image.height) / 610
+                let scale = CGFloat(image.height) / 628
                 func sidebar(_ y: CGFloat, _ height: CGFloat) throws -> Data {
-                    let rect = CGRect(x: 0, y: y * scale, width: 174 * scale, height: height * scale)
+                    let rect = CGRect(x: 0, y: y * scale, width: 200 * scale, height: height * scale)
                     let crop = try XCTUnwrap(image.cropping(to: rect))
                     return try XCTUnwrap(NSBitmapImageRep(cgImage: crop).representation(using: .png, properties: [:]))
                 }
-                let list = try sidebar(0, 460)
-                let controls = try sidebar(570, 28)
+                let list = try sidebar(0, 98)
+                let controls = try sidebar(584, 30)
                 if state == "idle" {
                     navigation[dark] = list
                     footer[dark] = controls
@@ -526,20 +575,37 @@ final class SuiteTests: XCTestCase {
         let registered = try registerSettingsIcons()
         defer { for image in registered { image.setName(nil) } }
         let record = ProcessInfo.processInfo.environment["ZEN_RECORD_SNAPSHOTS"] == "1"
-        suite.enable(.switcher)
-        for section in [ZenSection.primary, .secondary, .system] {
-            try ZenSnapshot.verify(SuiteSettings(suite: suite, initial: section),
-                name: section.rawValue, directory: dir, record: record)
+
+        // Always export both appearances of each screen, even if another baseline changed.
+        @MainActor func verify<V: View>(_ view: V, _ name: String) throws {
+            if !record, let output = ProcessInfo.processInfo.environment["ZEN_SNAPSHOT_OUTPUT"], !output.isEmpty {
+                let folder = URL(fileURLWithPath: output)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let major = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+                let references = ZenSnapshot.referenceDirectory(dir, major: major)
+                for dark in [false, true] {
+                    let file = name + (dark ? "-dark.png" : "-light.png")
+                    let image = try ZenSnapshot.render(view, dark: dark)
+                    try image.write(to: folder.appendingPathComponent(file))
+                    XCTAssertNoThrow(try ZenSnapshot.compare(image, to: Data(contentsOf: references.appendingPathComponent(file))), file)
+                }
+            } else {
+                try ZenSnapshot.verify(view, name: name, directory: dir, record: record)
+            }
         }
-        try ZenSnapshot.verify(QuickPanel(suite: suite, open: { _ in }, settings: { _ in }),
-                               name: "panel", directory: dir, record: record)
+        suite.enable(.switcher)
+        suite.setMenuIcon(true, for: .switcher)
+        try verify(SuiteSettings(suite: suite), "primary")
+        suite.destination = .app(.clipboard)
+        try verify(SuiteSettings(suite: suite), "app")
+        suite.destination = .system
+        try verify(SuiteSettings(suite: suite), "system")
+        try verify(QuickPanel(suite: suite, open: { _ in }, settings: { _ in }), "panel")
         await suite.shutdown()
 
         let fresh = try fixture(Suite.modules())
-        fresh.destination = .discover
-        try ZenSnapshot.verify(SuiteSettings(suite: fresh), name: "discover", directory: dir, record: record)
-        try ZenSnapshot.verify(QuickPanel(suite: fresh, open: { _ in }, settings: { _ in }),
-                               name: "empty", directory: dir, record: record)
+        try verify(SuiteSettings(suite: fresh), "fresh")
+        try verify(QuickPanel(suite: fresh, open: { _ in }, settings: { _ in }), "empty")
         await fresh.shutdown()
     }
 }

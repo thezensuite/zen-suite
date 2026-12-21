@@ -32,7 +32,7 @@ print("Verified the host metadata, shared ZenKit revision and icon sizes.")
 
 references = root / "Tests" / "References"
 for directory in (references, references / "macos-26", references / "macos-27"):
-    for view in ("primary", "secondary", "system", "panel", "discover", "empty"):
+    for view in ("primary", "app", "system", "panel", "fresh", "empty"):
         for mode in ("light", "dark"):
             image = directory / f"{view}-{mode}.png"
             assert image.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), image
