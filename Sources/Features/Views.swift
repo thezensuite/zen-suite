@@ -96,18 +96,34 @@ private struct UpdateFooter: View {
     var body: some View {
         let available = suite.myApps.filter { suite.candidates[$0] != nil }
         let ready = suite.myApps.filter(suite.ready.contains)
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(spacing: 9) {
+            Divider()
+            HStack(spacing: 6) {
+                if let icon = NSImage(named: "SuiteTemplate") {
+                    Image(nsImage: icon).renderingMode(.template).resizable()
+                        .frame(width: 18, height: 18).accessibilityHidden(true)
+                }
+                Text("Zen Suite").font(.callout.weight(.semibold))
+                Spacer(minLength: 0)
+                Text(suite.host.services.version).font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 5)
+            .accessibilityElement(children: .combine)
+
             if let app = suite.downloading {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small)
                     Text(app.displayName).lineLimit(1)
                 }
+                .frame(maxWidth: .infinity, minHeight: 32)
+                .background(.quaternary, in: RoundedRectangle(cornerRadius: 7))
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Downloading \(app.displayName)")
             } else {
                 if !available.isEmpty {
                     let retry = !suite.failedDownloads.isEmpty
-                    let label = available.count == 1 ? "Update" : "Update All (\(available.count))"
+                    let label = available.count == 1 ? "Update App" : "Update \(available.count) Apps"
                     action(retry ? "Retry Update" : label,
                            symbol: retry ? "exclamationmark.circle" : "arrow.down.circle",
                            apps: available) {
@@ -117,7 +133,7 @@ private struct UpdateFooter: View {
                 }
                 if !ready.isEmpty {
                     action("Restart & Update", symbol: "arrow.clockwise", apps: ready,
-                           hint: "Restart Zen Suite to update") {
+                           hint: "Restart Zen Suite to update", prominent: available.isEmpty) {
                         suite.restartToUpdate()
                     }
                     .disabled(!suite.canRestart)
@@ -127,24 +143,40 @@ private struct UpdateFooter: View {
                 }
             }
         }
-        .font(.callout.weight(.medium))
-        .padding(.horizontal, 9)
     }
 
     private func action(_ title: String, symbol: String, apps: [Utility],
-                        hint: String = "Update", perform: @escaping () -> Void) -> some View {
+                        hint: String = "Update", prominent: Bool = true,
+                        perform: @escaping () -> Void) -> some View {
         let description = hint + " " + apps.map(\.displayName).joined(separator: ", ")
         return Button(action: perform) {
             HStack(spacing: 6) {
                 Image(systemName: symbol).accessibilityHidden(true)
                 Text(title).lineLimit(1).minimumScaleFactor(0.9)
             }
-            .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.link)
+        .buttonStyle(UpdateButtonStyle(prominent: prominent))
         .help(description)
         .accessibilityHint(description)
+    }
+
+    private struct UpdateButtonStyle: ButtonStyle {
+        @Environment(\.isEnabled) private var enabled
+        let prominent: Bool
+
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+                .font(.callout.weight(.semibold))
+                .foregroundStyle(prominent ? Color.white : Color.primary)
+                .frame(maxWidth: .infinity, minHeight: 32)
+                .background {
+                    RoundedRectangle(cornerRadius: 7)
+                        .fill(prominent ? Color.accentColor : Color.primary.opacity(0.1))
+                        .brightness(prominent ? -0.08 : 0)
+                }
+                .contentShape(Rectangle())
+                .opacity(enabled ? (configuration.isPressed ? 0.75 : 1) : 0.5)
+        }
     }
 }
 
@@ -169,11 +201,7 @@ struct SuiteSettings: View {
                 } else {
                     Spacer()
                 }
-                if !suite.candidates.isEmpty || !suite.ready.isEmpty || suite.downloading != nil {
-                    UpdateFooter(suite: suite)
-                }
-                Text("Zen Suite  \(suite.host.services.version)")
-                    .font(.caption).foregroundStyle(.secondary).padding(.leading, 9)
+                UpdateFooter(suite: suite)
             }.padding(12).frame(width: 174).background(.quaternary.opacity(0.55))
             Divider()
             switch suite.destination {

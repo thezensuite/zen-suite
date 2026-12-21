@@ -452,21 +452,42 @@ final class SuiteTests: XCTestCase {
         await suite.shutdown()
     }
 
-    @MainActor func testUpdateFooterPreviews() async throws {
-        let (suite, _) = try updateFixture()
+    @MainActor private func registerSettingsIcons() throws -> [NSImage] {
         let icons = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Resources/Utilities")
         var registered = [NSImage]()
-        defer { for image in registered { image.setName(nil) } }
         for app in Utility.allCases where NSImage(named: app.displayName) == nil {
             let image = try XCTUnwrap(NSImage(contentsOf: icons.appendingPathComponent(app.displayName + ".png")))
             XCTAssertTrue(image.setName(app.displayName))
             registered.append(image)
         }
+        if NSImage(named: "SuiteTemplate") == nil {
+            let file = icons.deletingLastPathComponent().appendingPathComponent("SuiteTemplate@2x.png")
+            let image = try XCTUnwrap(NSImage(contentsOf: file))
+            XCTAssertTrue(image.setName("SuiteTemplate"))
+            registered.append(image)
+        }
+        return registered
+    }
+
+    @MainActor func testUpdateFooterPreviews() async throws {
+        let (suite, base) = try updateFixture()
+        let registered = try registerSettingsIcons()
+        defer { for image in registered { image.setName(nil) } }
         var navigation = [Bool: Data]()
         var footer = [Bool: Data]()
-        for state in ["idle", "available", "ready"] {
+        for state in ["idle", "available", "partial", "ready"] {
             if state == "available" { await suite.checkUpdates() }
+            if state == "partial" {
+                let entry = try XCTUnwrap(suite.candidates[.clipboard])
+                let file = base.appendingPathComponent(entry.file)
+                let original = try Data(contentsOf: file)
+                try FileManager.default.removeItem(at: file)
+                await suite.downloadUpdates()
+                try original.write(to: file)
+                XCTAssertEqual(suite.failedDownloads, [.clipboard])
+                XCTAssertEqual(suite.ready, [.switcher])
+            }
             if state == "ready" { await suite.downloadUpdates() }
             for dark in [false, true] {
                 let data = try ZenSnapshot.render(SuiteSettings(suite: suite), dark: dark)
@@ -478,14 +499,14 @@ final class SuiteTests: XCTestCase {
                     let crop = try XCTUnwrap(image.cropping(to: rect))
                     return try XCTUnwrap(NSBitmapImageRep(cgImage: crop).representation(using: .png, properties: [:]))
                 }
-                let list = try sidebar(0, 500)
-                let controls = try sidebar(500, 80)
+                let list = try sidebar(0, 460)
+                let controls = try sidebar(570, 28)
                 if state == "idle" {
                     navigation[dark] = list
                     footer[dark] = controls
                 } else {
                     try ZenSnapshot.compare(list, to: XCTUnwrap(navigation[dark]))
-                    XCTAssertNotEqual(controls, footer[dark], "Expected the update action above the version")
+                    XCTAssertNotEqual(controls, footer[dark], "Expected the update action at the bottom of the sidebar")
                 }
                 if let path = ProcessInfo.processInfo.environment["ZEN_SNAPSHOT_OUTPUT"] {
                     let root = URL(fileURLWithPath: path)
@@ -502,13 +523,8 @@ final class SuiteTests: XCTestCase {
         let suite = try fixture([Probe()], saved: ["myApps": [Utility.switcher.id, Utility.clipboard.id]])
         let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("References")
-        let icons = dir.deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Resources/Utilities")
-        for utility in Utility.allCases {
-            let url = icons.appendingPathComponent(utility.displayName + ".png")
-            let image = try XCTUnwrap(NSImage(contentsOf: url))
-            XCTAssertTrue(image.setName(utility.displayName))
-        }
+        let registered = try registerSettingsIcons()
+        defer { for image in registered { image.setName(nil) } }
         let record = ProcessInfo.processInfo.environment["ZEN_RECORD_SNAPSHOTS"] == "1"
         suite.enable(.switcher)
         for section in [ZenSection.primary, .secondary, .system] {
