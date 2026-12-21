@@ -42,7 +42,36 @@ public final class SuiteApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var sizing: NSKeyValueObservation?
     private var quitting = false
 
+    // Run before AppKit registers the process. Wait for the old host to release
+    // its module leases and menu items before asking Launch Services to open it.
+    private static let relaunchFlag = "--reopen-after-quit"
+
+    private static func relaunch() throws {
+        guard Bundle.main.bundleURL.pathExtension == "app",
+              let executable = Bundle.main.executableURL else { throw PluginError.restart }
+        let helper = Process()
+        helper.executableURL = executable
+        helper.arguments = [relaunchFlag, String(getpid())]
+        try helper.run()
+        NSApp.terminate(nil)
+    }
+
     public static func run() {
+        let args = CommandLine.arguments
+        if args.count == 3, args[1] == relaunchFlag {
+            guard let parent = pid_t(args[2]), Bundle.main.bundleURL.pathExtension == "app" else { return }
+            for _ in 0..<300 {
+                if getppid() != parent {
+                    let opener = Process()
+                    opener.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+                    opener.arguments = [Bundle.main.bundleURL.path]
+                    try? opener.run()
+                    return
+                }
+                Thread.sleep(forTimeInterval: 0.2)
+            }
+            return
+        }
         let app = NSApplication.shared
         if CommandLine.arguments.dropFirst().first == "--check-bundle" {
             do { try checkBundle() }
@@ -100,6 +129,9 @@ public final class SuiteApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             suite = Suite(host: host, defaults: .standard, store: try PluginStore.live())
             suite.openSettings = { [weak self] app in self?.show(.app(app)) }
             suite.refreshIcons = { [weak self] in self?.reconcileIcons() }
+            suite.relaunch = { try Self.relaunch() }
+            NSWorkspace.shared.notificationCenter.addObserver(
+                self, selector: #selector(checkAfterWake), name: NSWorkspace.didWakeNotification, object: nil)
             suite.start()
             reconcileIcons()
             let defaults = suite.defaults
@@ -227,11 +259,17 @@ public final class SuiteApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if notification.object as? NSWindow === panel { dismiss() }
     }
 
+    @objc private func checkAfterWake() {
+        guard !quitting, let suite else { return }
+        Task { await suite.checkUpdates() }
+    }
+
     @objc private func settings() { show() }
 
     private func show(_ page: Destination? = nil) {
         guard !quitting, let suite else { return }
         dismiss()
+        Task { await suite.checkUpdates() }
         suite.destination = page ?? (suite.added.isEmpty ? .discover : .suite)
         if window == nil {
             window = ZenSettingsWindow.make(product: "Zen Suite", delegate: self) { SuiteSettings(suite: suite) }

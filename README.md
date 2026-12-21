@@ -16,7 +16,7 @@ The app loads each utility in the same process using [ZenKit](https://github.com
 3. Click the Zen Suite icon to use your apps. Turn a switch off to stop an app and keep it in **My Apps**. Choose **Add Apps…** to return to Discover.
 4. Open **Zen Suite → My Apps** and choose **… → Remove from My Apps** to stop an app and remove its downloaded module. Its preferences and data stay on this Mac. Add it again to resume with those settings.
 
-Discover loads apps from the [Plugin Registry](https://thezensuite.com/api/plugins). Downloads come directly from each app’s GitHub release. Zen Suite checks for plugin updates on launch when automatic updates are enabled. You can also check manually in My Apps. Restart to apply updates. BarZen manages menu bar items on macOS 15 or 26. On other versions, Discover shows the requirement in place of Add. If you already have BarZen, you can still open its settings, update it or remove it.
+Discover loads apps from the [Plugin Registry](https://thezensuite.com/api/plugins). Downloads come directly from each app’s GitHub release. BarZen manages menu bar items on macOS 15 or 26. On other versions, Discover shows the requirement in place of Add. If you already have BarZen, you can still open its settings, update it or remove it.
 
 Earlier previews keep previously enabled apps, apps you switched off and apps with a saved menu shortcut. Their on/off states are preserved.
 
@@ -30,6 +30,14 @@ Reopen Zen Suite from Finder or Spotlight to return to Settings when the Zen Sui
 
 The suite remembers enabled utilities across launches. Disable a utility before switching back to its standalone app.
 Older standalone builds may lack the shared lock. Avoid launching them while the corresponding module is active.
+
+## App updates
+
+Zen Suite checks for updates to installed apps at launch, every six hours, when you open Settings and when your Mac wakes. Automatic checks within five minutes of the last check are skipped. **Check for Updates** in My Apps checks immediately.
+
+- With **Automatically update apps** on, Zen Suite downloads and verifies updates in the background. With it off, use **Update** or **Update All** in the sidebar.
+- Choose **Restart & Update** to reopen Zen Suite and apply downloaded updates, or wait until the next launch. Apps that haven’t run in this session pick up their updates the next time you enable them.
+- The Zen Suite host itself uses Sparkle. Its update controls are in **System**.
 
 ## Privacy and permissions
 

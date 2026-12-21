@@ -31,7 +31,8 @@ private final class Probe: ZenModule {
 
 final class SuiteTests: XCTestCase {
     @MainActor private func fixture(_ modules: [any ZenModule], saved: [String: Any] = [:],
-                                    systemMajor: Int = ProcessInfo.processInfo.operatingSystemVersion.majorVersion) throws -> Suite {
+                                    systemMajor: Int = ProcessInfo.processInfo.operatingSystemVersion.majorVersion,
+                                    store: PluginStore? = nil) throws -> Suite {
         let id = "test.zen." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: id))
         addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: id) }
@@ -44,7 +45,7 @@ final class SuiteTests: XCTestCase {
             let domain = id + ".modules." + probe.id
             addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: domain) }
         }
-        return Suite(host: host, defaults: defaults, systemMajor: systemMajor, moduleID: { ids[$0] ?? $0.id })
+        return Suite(host: host, defaults: defaults, store: store, systemMajor: systemMajor, moduleID: { ids[$0] ?? $0.id })
     }
 
     @MainActor func testSuiteIconReturnsToItsMostRecentPositionAfterRemoval() throws {
@@ -353,6 +354,130 @@ final class SuiteTests: XCTestCase {
                 }
             }
         }
+    }
+
+    // Use a pinned, local catalog and synthetic receipts. No executable is loaded.
+    @MainActor private func updateFixture(automatic: Bool = false) throws -> (Suite, URL) {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        addTeardownBlock { try FileManager.default.removeItem(at: base) }
+        let applications = Utility.allCases
+        let data = Data("test payload".utf8)
+        let entries = applications.map { app in
+            PluginRelease(name: app.rawValue, version: app == .bar ? "1.0.0" : "1.1.0",
+                          sha256: pluginHash(data), api: 1)
+        }
+        let catalog = try JSONEncoder().encode(PluginCatalog(plugins: entries))
+        try catalog.write(to: base.appendingPathComponent("catalog.json"))
+        let source = PluginSource(base: base, team: nil, localHash: pluginHash(catalog))
+        let store = PluginStore(source: source, root: base.appendingPathComponent("plugins"))
+        let suite = try fixture(applications.map { _ in Probe() }, saved: [
+            "myApps": applications.map(\.id), "automaticPlugins": automatic
+        ], store: store)
+        for (app, entry) in zip(applications, entries) {
+            try data.write(to: base.appendingPathComponent(entry.file))
+            let installed = PluginRelease(name: app.rawValue, version: "1.0.0", sha256: pluginHash(data), api: 1)
+            let directory = store.root.appendingPathComponent(app.rawValue)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try JSONEncoder().encode(PluginReceipt(current: installed))
+                .write(to: directory.appendingPathComponent("state.json"))
+            suite.enable(app)
+        }
+        return (suite, base)
+    }
+
+    @MainActor func testCheckDownloadAndExplicitRestart() async throws {
+        let (suite, _) = try updateFixture()
+        var restarts = 0
+        suite.relaunch = { restarts += 1 }
+        await suite.checkUpdates(manual: true)
+        XCTAssertEqual(Set(suite.candidates.keys), [.switcher, .clipboard])
+        XCTAssertNil(suite.store?.receipt(.clipboard).pending)
+        suite.restartToUpdate()
+        XCTAssertEqual(restarts, 0)
+        await suite.downloadUpdates()
+        XCTAssertTrue(suite.candidates.isEmpty)
+        XCTAssertEqual(suite.ready, [.switcher, .clipboard])
+        XCTAssertEqual(suite.store?.receipt(.switcher).current?.version, "1.0.0")
+        XCTAssertEqual(suite.store?.receipt(.clipboard).pending?.version, "1.1.0")
+        await suite.checkUpdates(manual: true)
+        XCTAssertTrue(suite.candidates.isEmpty)
+        XCTAssertEqual(restarts, 0)
+        suite.restartToUpdate()
+        XCTAssertEqual(restarts, 1)
+        suite.relaunch = { throw PluginError.restart }
+        suite.restartToUpdate()
+        XCTAssertTrue(suite.restartFailed)
+        await suite.shutdown()
+        XCTAssertFalse(suite.canRestart)
+    }
+
+    @MainActor func testFailedDownloadKeepsSuccessfulUpdateAndRetriesOnlyFailedApp() async throws {
+        let (suite, base) = try updateFixture(automatic: true)
+        let source = try XCTUnwrap(suite.store?.source)
+        let catalog = try await source.catalog()
+        let url = base.appendingPathComponent(try catalog.release(for: .clipboard).file)
+        let payload = try Data(contentsOf: url)
+        try Data("invalid".utf8).write(to: url)
+        await suite.checkUpdates()
+        XCTAssertEqual(suite.ready, [.switcher])
+        XCTAssertEqual(Set(suite.candidates.keys), [.clipboard])
+        XCTAssertEqual(suite.failedDownloads, [.clipboard])
+        XCTAssertNil(suite.store?.receipt(.clipboard).pending)
+        XCTAssertTrue(suite.busy.isEmpty)
+        try payload.write(to: url)
+        await suite.downloadUpdates()
+        XCTAssertEqual(suite.ready, [.clipboard, .switcher])
+        XCTAssertTrue(suite.failedDownloads.isEmpty)
+        await suite.remove(.switcher)
+        XCTAssertEqual(suite.ready, [.clipboard])
+        await suite.shutdown()
+    }
+
+    @MainActor func testThrottlingAndUnloadedAppsDoNotAskToRestart() async throws {
+        let (suite, _) = try updateFixture()
+        await suite.disable(.clipboard)
+        let now = Date()
+        await suite.checkUpdates(now: now)
+        await suite.remove(.switcher)
+        XCTAssertEqual(Set(suite.candidates.keys), [.clipboard])
+        suite.automatic = true
+        await suite.checkUpdates(now: now.addingTimeInterval(120))
+        XCTAssertNil(suite.store?.receipt(.clipboard).pending)
+        await suite.checkUpdates(now: now.addingTimeInterval(301))
+        XCTAssertNotNil(suite.store?.receipt(.clipboard).pending)
+        XCTAssertTrue(suite.ready.isEmpty)
+        XCTAssertTrue(suite.candidates.isEmpty)
+        XCTAssertFalse(suite.canRestart)
+        await suite.shutdown()
+    }
+
+    @MainActor func testUpdateBannerPreviews() async throws {
+        let (suite, _) = try updateFixture()
+        let icons = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Resources/Utilities")
+        var registered = [NSImage]()
+        defer { for image in registered { image.setName(nil) } }
+        for app in Utility.allCases where NSImage(named: app.displayName) == nil {
+            let image = try XCTUnwrap(NSImage(contentsOf: icons.appendingPathComponent(app.displayName + ".png")))
+            XCTAssertTrue(image.setName(app.displayName))
+            registered.append(image)
+        }
+        await suite.checkUpdates()
+        for state in ["available", "ready"] {
+            if state == "ready" { await suite.downloadUpdates() }
+            for dark in [false, true] {
+                let data = try ZenSnapshot.render(SuiteSettings(suite: suite), dark: dark)
+                XCTAssertNotNil(NSImage(data: data))
+                if let path = ProcessInfo.processInfo.environment["ZEN_SNAPSHOT_OUTPUT"] {
+                    let root = URL(fileURLWithPath: path)
+                    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+                    let mode = dark ? "dark" : "light"
+                    try data.write(to: root.appendingPathComponent("updates-\(state)-\(mode).png"))
+                }
+            }
+        }
+        await suite.shutdown()
     }
 
     @MainActor func testSnapshots() async throws {
