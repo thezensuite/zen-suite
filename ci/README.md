@@ -45,13 +45,13 @@ flowchart TB
 | Owner | Inputs | Output and failure boundary |
 | --- | --- | --- |
 | Each standalone utility | Its own protected main, existing Apple and Sparkle keys, pinned ZenKit and zen-workflows | An automatic rehearsal followed by manual promotion ends with a complete standalone release. |
-| Each utility's plugin workflow | Successful publication, exact tag SHA, pinned SDK from this repository and matching ZenKit revision | One optional Developer ID signed and notarized dylib. Only the final job has release write access. Failure leaves the four standalone assets unchanged. |
+| Each utility's plugin workflow | Successful publication, exact tag SHA, pinned SDK from this repository and matching ZenKit revision | One optional Developer ID signed and notarized dylib. Only the final job has release write access. Failure leaves the standalone assets unchanged. |
 | Zen Suite host | Its own protected main, ZenKit, bundled artwork, encrypted Apple envelope and dedicated Sparkle key | A separate host release. The host build never checks out a utility or rebuilds a plugin. |
 | Installed host | Registry metadata and public releases of the chosen apps | Download on Add. Verify SHA-256, Developer ID, team, product, API and version. Recheck locally on load. Keep the previous installed copy until the new one loads. |
 | Website | Existing signed release webhook | Standalone download links. No authority to run plugin builds. |
 
 The release controller can dispatch the existing standalone workflows. Its
-verification requires the original four assets and permits just the optional
+verification requires the original single-feed or dual-feed asset set and permits just the optional
 matching module. No local daemon, server-side polling, cross-repository write
 token or changes to standalone release triggers are needed.
 
@@ -109,8 +109,8 @@ digest from another signing identity.
 
 Pin all four plugin workflows to the same reviewed main commit. LayoutZen is
 a plugin build target and a smoke fixture, not a built-in discovery entry.
-Its separate release workflow still requires a manual plugin dispatch after
-publication. Sign on the utility's protected release runner.
+Its publication job requests the plugin after verifying the public release.
+Confirm the separate plugin run before considering a manual retry. Sign on the utility's protected release runner.
 
 Use the explicit `[sdk only] ` commit title prefix only for SDK maintenance
 changes on the allowlist in ci/release.py. Main checks still run. The automatic

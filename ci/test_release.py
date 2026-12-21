@@ -11,10 +11,10 @@ class ReleaseTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
-    def run_plan(self, previous=None, sha="c"*40):
+    def run_plan(self, previous=None, sha="c"*40, files=()):
         plan = self.tmp / "plan.json"
         with patch.multiple(r, PLAN=plan, current=lambda: sha, published=lambda: previous,
-                            api=lambda _: []), \
+                            api=lambda _: dict(commit=dict(message="Merge"), files=files)), \
                 patch.dict(r.os.environ, GITHUB_OUTPUT=str(self.tmp / "output")):
             r.plan()
             return json.loads(plan.read_text())
@@ -82,6 +82,16 @@ class ReleaseTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         r.promote(*args)
                     gh.assert_not_called()
+
+    def test_infrastructure_auto_skip_does_not_suppress_product_renames(self):
+        stable = dict(tag_name="v0.1.5", target_commitish="b"*40)
+        changes = [dict(filename=".github/workflows/release.yml"), dict(filename="ci/release.py")]
+        with patch.dict(r.os.environ, GITHUB_EVENT_NAME="workflow_run"):
+            self.assertFalse(self.run_plan(stable, files=changes)["host"])
+            changes[0]["previous_filename"] = "Sources/Launcher/main.swift"
+            self.assertTrue(self.run_plan(stable, files=changes)["host"])
+        with patch.dict(r.os.environ, GITHUB_EVENT_NAME="workflow_dispatch"):
+            self.assertTrue(self.run_plan(stable, files=changes[1:])["host"])
 
     def test_initial(self):
         result = self.run_plan()
