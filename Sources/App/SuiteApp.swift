@@ -55,6 +55,7 @@ public final class SuiteApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var panel: ZenPanel?
     private var monitor: Any?
     private var sizing: NSKeyValueObservation?
+    private var spacingTask: Task<Void, Never>?
     private var quitting = false
 
     // Run before AppKit registers the process. Wait for the old host to release
@@ -148,6 +149,8 @@ public final class SuiteApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             suite.relaunch = { try Self.relaunch() }
             NSWorkspace.shared.notificationCenter.addObserver(
                 self, selector: #selector(checkAfterWake), name: NSWorkspace.didWakeNotification, object: nil)
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(scheduleSpacing), name: NSApplication.didChangeScreenParametersNotification, object: nil)
             suite.start()
             reconcileIcons()
             let defaults = suite.defaults
@@ -199,6 +202,17 @@ public final class SuiteApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 SuiteIconPosition.remember(in: suite.defaults, name: utility.rawValue)
                 NSStatusBar.system.removeStatusItem(item)
             }
+        }
+        scheduleSpacing()
+    }
+
+    @objc private func scheduleSpacing() {
+        spacingTask?.cancel()
+        spacingTask = Task { [weak self] in
+            // Wait for the status bar to lay out the new items and divider.
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled, let self, !quitting else { return }
+            MenuBarSpacing.fit([mainItem].compactMap { $0 } + Array(extras.values))
         }
     }
 
@@ -281,6 +295,7 @@ public final class SuiteApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func checkAfterWake() {
+        scheduleSpacing()
         guard !quitting, let suite else { return }
         Task { await suite.checkUpdates() }
     }
@@ -318,6 +333,7 @@ public final class SuiteApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard let suite else { return .terminateNow }
         guard !quitting else { return .terminateLater }
         quitting = true
+        spacingTask?.cancel()
         dismiss()
         window?.close()
         Task {

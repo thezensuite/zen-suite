@@ -76,6 +76,19 @@ final class SuiteTests: XCTestCase {
         XCTAssertNil(defaults.object(forKey: "NSStatusItem Preferred Position BarZen"))
     }
 
+    @MainActor func testNotchSpacingRestoresOnlyWhenExpandedButtonsFit() {
+        let area = CGRect(x: 848, y: 0, width: 664, height: 32)
+        func compact(_ x: CGFloat, count: Int, y: CGFloat = 0) -> Bool {
+            let frame = CGRect(x: x, y: y, width: count > 0 ? 26 : 38, height: 37)
+            return MenuBarSpacing.needsCompactSpacing(frames: [frame], safeArea: area, compactCount: count)
+        }
+        XCTAssertTrue(compact(831, count: 0))
+        XCTAssertTrue(compact(879, count: 4))
+        XCTAssertFalse(compact(1050, count: 1))
+        XCTAssertFalse(compact(-2410, count: 0))
+        XCTAssertFalse(compact(831, count: 0, y: 982))
+    }
+
     @MainActor func testShowIconPlacesShortcutsOnVisibleSideOfBarZen() throws {
         let defaults = try fixture([]).defaults
         let boundary = "NSStatusItem Preferred Position Boundary"
