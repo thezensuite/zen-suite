@@ -100,3 +100,15 @@ has the same runtime sources and package manifest as the host pin.
 The host requests `/api/plugins?names=2`. The catalog and local cache must use
 the same product name and repository as the signed plugin. Do not reuse a
 digest from another signing identity.
+
+## SDK maintenance
+
+Pin all four plugin workflows to the same reviewed main commit. LayoutZen is
+a plugin build target and a smoke fixture, not a built-in discovery entry.
+Its separate release workflow still requires a manual plugin dispatch after
+publication. Sign on the utility's protected release runner.
+
+Use the explicit `[sdk only] ` commit title prefix only for SDK maintenance
+changes on the allowlist in ci/release.py. Main checks still run. The automatic
+host release skips just that maintenance commit. Manual host dispatch and
+ordinary product releases retain their usual behavior.

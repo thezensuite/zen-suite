@@ -70,11 +70,27 @@ def current():
     return sha
 
 
+def sdk_only(commit):
+    # A reviewed SDK maintenance merge must not publish a new desktop host.
+    allowed = {".github/workflows/build.yml", "Tools/Plugins/plugins.json",
+               "Tools/Plugins/build.py", "Sources/Plugins/PluginCheck.swift",
+               "ci/README.md", "ci/plugin.py", "ci/sign.sh", "ci/test_release.py",
+               "ci/release.py"}
+    files = commit.get("files", [])
+    return (commit["commit"]["message"].startswith("[sdk only] ") and
+            0 < len(files) < 300 and all(f["filename"] in allowed and
+            f.get("previous_filename", f["filename"]) in allowed for f in files))
+
+
 def plan():
     sha = current()
     stable = published()
     previous = stable["tag_name"] if stable else None
     host = not stable or stable["target_commitish"] != sha
+    if host and stable and os.environ.get("GITHUB_EVENT_NAME") == "workflow_run":
+        if sdk_only(api("commits/" + sha)):
+            print("Verified SDK maintenance commit. Skipping automatic host release.")
+            host = False
     version = plistlib.loads((ROOT / "Info.plist").read_bytes())["CFBundleShortVersionString"]
     if previous:
         major, minor, patch = semver(previous[1:])
