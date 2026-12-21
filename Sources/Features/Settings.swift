@@ -172,8 +172,9 @@ private struct AppSettings: View {
     @State private var removing = false
 
     var body: some View {
+        let hasUpdate = suite.candidates[app] != nil || suite.ready.contains(app)
         VStack(spacing: 0) {
-            if suite.candidates[app] != nil || suite.ready.contains(app) {
+            if hasUpdate {
                 HStack(spacing: 12) {
                     let pending = suite.candidates[app] == nil
                     Image(systemName: pending ? "arrow.clockwise.circle" : "arrow.down.circle")
@@ -192,13 +193,18 @@ private struct AppSettings: View {
             }
             if suite.active.contains(app) {
                 HStack {
-                    Toggle("Show icon in menu bar", isOn: Binding(
-                        get: { suite.menuIconEnabled(app) }, set: { suite.setMenuIcon($0, for: app) }))
-                        .toggleStyle(.switch).disabled(!suite.canChangeIcon(app))
+                    Label("Show icon in menu bar", systemImage: "menubar.rectangle")
+                    Spacer()
                     if app == .bar && suite.legacyBarIcon {
                         Text("Update BarZen to hide its icon.").font(.caption)
                     }
-                }.padding(.horizontal, 22).padding(.top, 12)
+                    Toggle("Show icon in menu bar", isOn: Binding(
+                        get: { suite.menuIconEnabled(app) }, set: { suite.setMenuIcon($0, for: app) }))
+                        .labelsHidden().toggleStyle(.switch).disabled(!suite.canChangeIcon(app))
+                }
+                .padding(.horizontal, 13).frame(height: 40)
+                .background(.quaternary.opacity(0.65), in: RoundedRectangle(cornerRadius: 9))
+                .padding(.horizontal, 22).padding(.top, 12)
             }
             if let error = suite.errors[app] {
                 ZenHint(error).padding(.horizontal, 22).padding(.top, 10)
@@ -224,7 +230,7 @@ private struct AppSettings: View {
             if suite.added.contains(app) {
                 Divider()
                 HStack {
-                    if let info = suite.version(app) {
+                    if !hasUpdate, let info = suite.version(app) {
                         Text(info).foregroundStyle(.secondary).font(.callout)
                     }
                     Spacer()

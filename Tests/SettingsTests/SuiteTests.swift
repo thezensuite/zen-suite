@@ -517,6 +517,23 @@ final class SuiteTests: XCTestCase {
         return registered
     }
 
+    @MainActor func testAppUpdateRemainsOnSelectedPageUntilRestart() async throws {
+        let (suite, _) = try updateFixture()
+        suite.destination = .app(.clipboard)
+        await suite.checkUpdates(manual: true)
+        let available = try ZenSnapshot.render(SuiteSettings(suite: suite), dark: true)
+        XCTAssertTrue(suite.canDownload(.clipboard))
+        await suite.downloadUpdates(only: .clipboard)
+        let ready = try ZenSnapshot.render(SuiteSettings(suite: suite), dark: true)
+        XCTAssertNotEqual(available, ready)
+        XCTAssertEqual(suite.destination, .app(.clipboard))
+        XCTAssertTrue(suite.ready.contains(.clipboard))
+        XCTAssertFalse(suite.canDownload(.clipboard))
+        XCTAssertTrue(suite.canDownload(.switcher))
+        XCTAssertTrue(suite.canRestart)
+        await suite.shutdown()
+    }
+
     @MainActor func testUpdateFooterPreviews() async throws {
         let (suite, base) = try updateFixture()
         let registered = try registerSettingsIcons()
