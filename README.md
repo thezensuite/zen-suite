@@ -1,8 +1,8 @@
 # Zen Suite
 
 One macOS menu bar app for [SwitchZen](https://github.com/thezensuite/switch-zen),
-[BarZen](https://github.com/thezensuite/bar-zen) and
-[ClipboardZen](https://github.com/thezensuite/clipboard-zen).
+[BarZen](https://github.com/thezensuite/bar-zen),
+[ClipboardZen](https://github.com/thezensuite/clipboard-zen) and [LayoutZen](https://github.com/thezensuite/layout-zen).
 The app loads each utility in the same process using [ZenKit](https://github.com/thezensuite/zen-kit).
 
 <!-- zen-downloads -->
@@ -14,7 +14,7 @@ The app loads each utility in the same process using [ZenKit](https://github.com
 1. Select **Zen Suite** at the top of the sidebar to browse every available app. A cloud marks apps that will download on first use.
 2. Quit the corresponding standalone app, then turn on the switch to download, verify and start the plugin. Turning it off stops the plugin and keeps its preferences and data.
 3. Select **Show Icon** for an enabled app to show its shortcut. The preview reflects your selections. Click an app icon in the preview to hide it again. macOS controls the actual icon order and positioning.
-4. Use the gear or the sidebar to open an app’s settings. Use the top-right switch to turn it on or off. **… → Remove App…** deletes its downloaded module and shortcut. Its settings and data stay on this Mac.
+4. Use the gear or the sidebar to open an app’s settings. Use the top-right switch to turn it on or off without leaving the page. **System** remains available when the app is off. Choose **System → Show in Menu Bar** to change the shortcut while the app is on. **System → Remove App…** deletes its downloaded module and shortcut. Its settings and data stay on this Mac.
 5. Click the Zen Suite menu bar icon for your installed apps. Choose **Manage Apps…** to see the full catalog.
 
 Zen Suite loads the [Plugin Registry](https://thezensuite.com/api/plugins) and downloads plugins directly from their GitHub releases. BarZen supports macOS 15 or 26. On other versions its switch shows a requirement before installation. Existing installs remain manageable.
@@ -36,10 +36,10 @@ Older standalone builds may lack the shared lock. Avoid launching them while the
 
 ## App updates
 
-Zen Suite checks for updates to installed apps at launch, every six hours, when you open Settings and when your Mac wakes. Automatic checks within five minutes of the last check are skipped. Choose **… → Check for Updates** in an installed app’s settings to check that app immediately.
+Zen Suite checks for updates to installed apps at launch, every six hours, when you open Settings and when your Mac wakes. Automatic checks within five minutes of the last check are skipped. Choose **System → Check for Updates** in an installed app’s settings to check that app immediately.
 
-- **… → Automatic Updates** applies to the individual app. Existing installations keep their previous shared preference until you change it for an app. New installations start with automatic plugin downloads off.
-- Click the arrow beside an app name or choose **Update** in its settings to download and verify one update. **Update All** at the bottom of the sidebar includes only installed plugins.
+- **System → Automatic Updates** applies to the individual app. Existing installations keep their previous shared preference until you change it for an app. New installations start with automatic plugin downloads off.
+- A dot on **System** marks an available update or a pending restart. Click the arrow beside an app name or choose **Update to …** under **System** to download and verify one update. **Update All** at the bottom of the sidebar includes only installed plugins.
 - Choose **Restart & Update** to reopen Zen Suite and apply downloaded updates, or wait until the next launch. Apps that have not run in this session pick up their updates the next time you enable them.
 - Zen Suite itself uses Sparkle. In **General**, turn on **Automatically check for Zen Suite updates** for daily checks or use **Check Now**. Sparkle prompts separately before installing a new version of the host.
 

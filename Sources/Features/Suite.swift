@@ -303,16 +303,9 @@ final class Suite: ObservableObject {
         owner(app).modules.first { $0.id == app.id } as? PluginSlot
     }
 
-    func version(_ app: Utility) -> String? {
-        guard let store else { return nil }
-        let state = store.receipt(app)
-        let current = state.current.map { "v" + $0.version }
-        if let next = candidates[app] ?? state.pending {
-            let versions = (current.map { $0 + " → " } ?? "") + "v" + next.version
-            if candidates[app] != nil { return versions }
-            return versions + (needsRestart(app) ? " · Ready" : " · On next enable")
-        }
-        return current
+    private func hasInstalledVersion(_ app: Utility) -> Bool {
+        guard let receipt = store?.receipt(app) else { return false }
+        return receipt.current != nil || receipt.pending != nil
     }
 
     func add(_ utility: Utility) {
@@ -346,7 +339,7 @@ final class Suite: ObservableObject {
 
     func retry(_ app: Utility) {
         if !added.contains(app) { add(app) }
-        else if store != nil && (version(app) == nil || (slot(app)?.loaded == nil && errors[app] != nil)) {
+        else if store != nil && (!hasInstalledVersion(app) || (slot(app)?.loaded == nil && errors[app] != nil)) {
             if busy.insert(app).inserted { Task { await install(app) } }
         } else { enable(app) }
     }
@@ -473,7 +466,7 @@ final class Suite: ObservableObject {
     func start() {
         host.startServices()
         for utility in myApps where defaults.bool(forKey: utility.id) {
-            if store != nil && version(utility) == nil { retry(utility) }
+            if store != nil && !hasInstalledVersion(utility) { retry(utility) }
             else { enable(utility) }
         }
         if store != nil, schedule == nil {

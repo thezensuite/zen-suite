@@ -17,15 +17,24 @@ private final class Probe: ZenModule {
         XCTAssertTrue(context.storageID.hasSuffix(".modules." + id))
         store = context.defaults
         events.append("created")
-        return Session(probe: self)
+        return Session(probe: self, context: context)
     }
     private final class Session: ZenSession {
         let probe: Probe
-        init(probe: Probe) { self.probe = probe }
+        let context: ZenModuleContext
+        init(probe: Probe, context: ZenModuleContext) {
+            self.probe = probe
+            self.context = context
+        }
         func start() { probe.events.append("started") }
         func stop() async { await Task.yield(); probe.events.append("stopped") }
         func presentFeature() { probe.events.append("presented") }
-        func settingsView() -> AnyView { AnyView(Text("Fixture")) }
+        func settingsView() -> AnyView {
+            context.settings(ZenSettings(tabs: ZenTabs("Feature", "Shortcuts"), services: context.services,
+                                        height: 510) { section in
+                Text(section == .primary ? "Feature settings" : "Shortcut settings")
+            } footer: { Text("Feature footer") })
+        }
     }
 }
 
@@ -643,6 +652,50 @@ final class SuiteTests: XCTestCase {
         XCTAssertFalse(suite.canDownload(.clipboard))
         XCTAssertTrue(suite.canDownload(.switcher))
         XCTAssertTrue(suite.canRestart)
+        await suite.shutdown()
+    }
+
+    @MainActor func testEmbeddedSystemControlsAndUpdateStates() async throws {
+        let (suite, _) = try updateFixture()
+        let registered = try registerSettingsIcons()
+        defer { for image in registered { image.setName(nil) } }
+        let app = Utility.switcher
+        suite.destination = .app(app)
+        @MainActor func render(_ name: String, _ section: ZenSection, dark: Bool) throws -> Data {
+            let page = AppSettings(suite: suite, app: app, section: section).frame(width: 580, height: 628)
+            let data = try ZenSnapshot.render(page, dark: dark)
+            let image = try XCTUnwrap(NSBitmapImageRep(data: data))
+            XCTAssertEqual(image.pixelsWide, 1160)
+            XCTAssertEqual(image.pixelsHigh, 1256)
+            if let path = ProcessInfo.processInfo.environment["ZEN_SNAPSHOT_OUTPUT"] {
+                let root = URL(fileURLWithPath: path)
+                try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+                let file = "plugin-" + name + (dark ? "-dark.png" : "-light.png")
+                try data.write(to: root.appendingPathComponent(file))
+            }
+            return data
+        }
+
+        for dark in [false, true] {
+            let primary = try render("feature", .primary, dark: dark)
+            let system = try render("system", .system, dark: dark)
+            XCTAssertThrowsError(try ZenSnapshot.compare(primary, to: system))
+        }
+        await suite.checkUpdates(manual: true, only: app)
+        XCTAssertEqual(Set(suite.candidates.keys), [app])
+        for dark in [false, true] {
+            _ = try render("badge", .primary, dark: dark)
+            _ = try render("available", .system, dark: dark)
+        }
+        await suite.downloadUpdates(only: app)
+        XCTAssertEqual(suite.ready, [app])
+        for dark in [false, true] { _ = try render("restart", .system, dark: dark) }
+        await suite.disable(app)
+        let stopped = suite.active
+        XCTAssertFalse(stopped.contains(app))
+        for dark in [false, true] { _ = try render("off", .system, dark: dark) }
+        XCTAssertEqual(suite.active, stopped)
+        XCTAssertEqual(suite.destination, .app(app))
         await suite.shutdown()
     }
 
