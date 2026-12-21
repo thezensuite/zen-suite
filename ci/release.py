@@ -77,8 +77,10 @@ def sdk_only(commit):
                "ci/README.md", "ci/plugin.py", "ci/sign.sh", "ci/test_release.py",
                "ci/release.py"}
     files = commit.get("files", [])
-    return (commit["commit"]["message"].startswith("[sdk only] ") and
-            0 < len(files) < 300 and all(f["filename"] in allowed and
+    message = commit["commit"]["message"]
+    if not message.startswith("[sdk only] "):
+        return False
+    return (0 < len(files) < 300 and all(f["filename"] in allowed and
             f.get("previous_filename", f["filename"]) in allowed for f in files))
 
 
@@ -88,8 +90,13 @@ def plan():
     previous = stable["tag_name"] if stable else None
     host = not stable or stable["target_commitish"] != sha
     if host and stable and os.environ.get("GITHUB_EVENT_NAME") == "workflow_run":
-        if sdk_only(api("commits/" + sha)):
-            print("Verified SDK maintenance commit. Skipping automatic host release.")
+        commit = api("commits/" + sha)
+        paths = [f[k] for f in commit["files"] for k in ("filename", "previous_filename") if k in f]
+        infra = (0 < len(commit["files"]) < 300 and
+                 all(p.startswith(("ci/", "Tests/", ".github/", "docs/")) or
+                     p.lower().endswith(".md") for p in paths))
+        if sdk_only(commit) or infra:
+            print("Verified maintenance commit. Skipping automatic host release.")
             host = False
     version = plistlib.loads((ROOT / "Info.plist").read_bytes())["CFBundleShortVersionString"]
     if previous:
@@ -102,8 +109,43 @@ def plan():
     PLAN.write_text(json.dumps(result))
     print(result)
     with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+        print("binding=" + binding(result), file=out)
         print("needed=" + ("true" if host else "false"), file=out)
         print("plan=" + json.dumps(result, separators=(",", ":")), file=out)
+
+
+def binding(plan):
+    return hashlib.sha256(json.dumps(plan, sort_keys=True).encode()).hexdigest()
+
+
+def approved_artifact(plan, run_id):
+    require(plan["host"] and re.fullmatch(r"[1-9][0-9]*", run_id), "Expected a rehearsal ID")
+    path = "actions/runs/" + run_id
+    run = api(path)
+    require(run["head_repository"]["full_name"] == REPO and run["head_repository"]["id"] == 1500789997
+            and run["path"] == ".github/workflows/release.yml" and run["head_branch"] == "main"
+            and run["head_sha"] == plan["sha"] and run["conclusion"] == "success"
+            and run["event"] in ("workflow_dispatch", "workflow_run"), "Unexpected rehearsal")
+    attempt = int(run["run_attempt"])
+    jobs = api(f"{path}/attempts/{attempt}/jobs?per_page=100")["jobs"]
+    passed = {j["name"] for j in jobs if j["conclusion"] == "success"}
+    require({"sign", "smoke"} <= passed and "publish" not in passed, "Missing signed smoke evidence")
+    assets = api(path + "/artifacts?per_page=100")["artifacts"]
+    pattern = rf"verified-{attempt}-([a-f0-9]{{64}})-{binding(plan)}"
+    matches = [(int(a["id"]), m[1]) for a in assets if not a["expired"]
+               if (m := re.fullmatch(pattern, a["name"]))]
+    require(len(matches) == 1, "Expected one unexpired artifact for this plan")
+    return matches[0]
+
+
+def promotion(plan):
+    require(os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch"
+            and current() == os.environ["EXPECTED_SHA"] == plan["sha"]
+            and os.environ["PREVIOUS"] == plan["previous"], "Review main and the previous release")
+    artifact, sha = approved_artifact(plan, os.environ["REHEARSAL"])
+    with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+        print(f"artifact={artifact}", file=out)
+        print(f"digest={sha}", file=out)
 
 
 def prepare(plan):
@@ -127,6 +169,48 @@ def verify_uploads(tag, files):
             require(digest(Path(directory) / path.name) == digest(path), "Uploaded asset mismatch")
 
 
+def asset_identity(assets):
+    # Download counters can change while we compare the actual bytes.
+    return sorted((a["id"], a["name"], a["state"], a["digest"]) for a in assets)
+
+
+def verify_draft(draft, tag, sha, files):
+    require(draft["draft"] and not draft["prerelease"] and draft["tag_name"] == tag
+            and draft["target_commitish"] == sha, "Unexpected release draft")
+    expected = {path.name: digest(path) for path in files}
+    assets = draft["assets"]
+    require(len(assets) == len(expected) and {item["name"] for item in assets} == set(expected),
+            "Unexpected draft assets")
+    for item in assets:
+        require(item["state"] == "uploaded" and item["digest"] == "sha256:" + expected[item["name"]],
+                "Draft digest mismatch")
+        data = sp.check_output(["gh", "api", f"repos/{REPO}/releases/assets/{int(item['id'])}",
+                                "-H", "Accept: application/octet-stream"])
+        require(hashlib.sha256(data).hexdigest() == expected[item["name"]], "Draft bytes changed")
+
+
+def promote(tag, sha, assets, prior):
+    releases = api("releases?per_page=100")
+    drafts = [r for r in releases if r["draft"]]
+    require(len(drafts) == 1, "Expected exactly one draft")
+    draft = drafts[0]
+    verify_draft(draft, tag, sha, assets)
+    route = "releases/" + str(int(draft["id"]))
+    require(current() == sha and not api("git/matching-refs/tags/" + tag), "Main or tag changed")
+    if prior:
+        require(api("releases/latest")["id"] == prior["id"], "Latest release changed")
+    else:
+        require(not any(not r["draft"] and not r["prerelease"] for r in releases), "First release changed")
+    fresh = api(route)
+    require(fresh["draft"] and not fresh["prerelease"] and fresh["tag_name"] == tag
+            and fresh["target_commitish"] == sha and asset_identity(fresh["assets"]) == asset_identity(draft["assets"]),
+            "Draft changed before promotion")
+    gh("api", "-X", "PATCH", f"repos/{REPO}/{route}", "-F", "draft=false", "-f", "make_latest=true")
+    verify_uploads(tag, assets)
+    require(api("releases/latest")["id"] == draft["id"] and api("commits/" + tag)["sha"] == sha,
+            "Published host or tag mismatch")
+
+
 def publish(plan):
     sha = current()
     require(sha == plan["sha"], "Stale release")
@@ -141,10 +225,10 @@ def publish(plan):
                  f"[Build instructions](https://github.com/{REPO}/tree/{tag}#build-a-local-preview)")
         assets = [FINAL / name for name in (filename(plan), filename(plan) + ".sha256", "appcast.xml")]
         require(all(p.is_file() for p in assets), "Incomplete host release")
-        gh("release", "create", tag, "-R", REPO, "--target", sha, "--latest", "--title",
+        require(not api("git/matching-refs/tags/" + tag), "Unexpected existing tag")
+        gh("release", "create", tag, "-R", REPO, "--target", sha, "--draft", "--title",
            "Zen Suite " + plan["version"], "--notes", notes, *assets)
-        verify_uploads(tag, assets)
-        require(api("releases/latest")["tag_name"] == tag, "Host was not marked latest")
+        promote(tag, sha, assets, prior)
 
 
 if __name__ == "__main__":
@@ -156,4 +240,4 @@ if __name__ == "__main__":
         if operation == "filename":
             print(filename(data))
         else:
-            {"prepare": prepare, "publish": publish}[operation](data)
+            {"prepare": prepare, "promotion": promotion, "publish": publish}[operation](data)
