@@ -714,6 +714,10 @@ final class SuiteTests: XCTestCase {
         suite.setMenuIcon(true, for: .switcher)
         try verify(SuiteSettings(suite: suite), "primary")
         suite.destination = .app(.clipboard)
+        if let output = ProcessInfo.processInfo.environment["ZEN_SNAPSHOT_OUTPUT"] {
+            let dark = try ZenSnapshot.render(SuiteSettings(suite: suite), dark: true)
+            try dark.write(to: URL(fileURLWithPath: output).appendingPathComponent("app-dark.png"))
+        }
         try verify(SuiteSettings(suite: suite), "app")
         try verify(QuickPanel(suite: suite, open: { _ in }, settings: { _ in }), "panel")
         await suite.shutdown()

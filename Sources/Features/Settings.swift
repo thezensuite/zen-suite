@@ -53,8 +53,6 @@ struct SuiteSettings: View {
                 case .suite:
                     AppOverview(suite: suite, services: services)
                 case .app(let app):
-                    appHeader(app)
-                    Divider()
                     AppSettings(suite: suite, app: app).id(app.id)
                 }
             }
@@ -71,21 +69,6 @@ struct SuiteSettings: View {
             let names = suite.myApps.filter(suite.ready.contains).map(\.displayName).joined(separator: ", ")
             Text("Apply downloaded updates to \(names). Enabled apps will reopen.")
         }
-    }
-
-    private func appHeader(_ app: Utility) -> some View {
-        HStack(spacing: 10) {
-            Button { suite.destination = .suite } label: {
-                Image(systemName: "chevron.left").frame(width: 24, height: 28).contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityLabel("Back to Zen Suite")
-            UtilityIcon(utility: app).frame(width: 42, height: 42)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(app.displayName).font(.title2.bold()).lineLimit(1)
-                Text(suite.appDescription(app)).font(.callout).foregroundStyle(.secondary).lineLimit(2)
-            }
-            Spacer()
-            UtilitySwitch(suite: suite, utility: app).controlSize(.small)
-        }.padding(.horizontal, 22).frame(height: 64)
     }
 
     private func navigation(_ app: Utility) -> some View {
@@ -153,94 +136,113 @@ private struct AppSettings: View {
     let app: Utility
     @State private var removing = false
 
+    private var installed: Bool { suite.added.contains(app) }
+    private var updating: Bool { suite.downloading == app }
+    private var hasUpdate: Bool { suite.candidates[app] != nil || suite.ready.contains(app) }
+
     var body: some View {
-        let hasUpdate = suite.candidates[app] != nil || suite.ready.contains(app)
         VStack(spacing: 0) {
-            if hasUpdate {
-                HStack(spacing: 12) {
-                    let pending = suite.candidates[app] == nil
-                    Image(systemName: pending ? "arrow.clockwise.circle" : "arrow.down.circle")
-                        .font(.title2).foregroundStyle(.tint)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(pending ? "Ready to install" : suite.failedDownloads.contains(app) ?
-                             "Download failed" : "Update available").font(.headline)
-                        if let v = suite.version(app) { Text(v).font(.caption).foregroundStyle(.secondary) }
-                    }
-                    Spacer()
-                    if suite.downloading == app { ProgressView().controlSize(.small) }
-                    else { AppUpdateAction(suite: suite, app: app).buttonStyle(.borderedProminent) }
-                }
-                .padding(13).background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 11))
-                .padding(.horizontal, 22).padding(.top, 14)
-            }
-            if suite.added.contains(app) {
-                HStack(spacing: 12) {
-                    Text("Show in menu bar").foregroundStyle(suite.canChangeIcon(app) ? .primary : .secondary)
-                    MenuIconToggle(suite: suite, app: app)
-                    Spacer(minLength: 4)
-                    Text("Automatic updates")
-                    Toggle("Automatic updates", isOn: Binding(
-                        get: { suite.automaticUpdates(for: app) },
-                        set: { enabled in
-                            suite.setAutomaticUpdates(enabled, for: app)
-                            if enabled {
-                                Task { await suite.checkUpdates(manual: true, only: app) }
-                            }
-                        }))
-                        .labelsHidden().toggleStyle(.switch).controlSize(.small)
-                        .accessibilityIdentifier("automatic." + app.rawValue)
-                }
-                .padding(.horizontal, 13).frame(height: 40)
-                .background(.quaternary.opacity(0.65), in: RoundedRectangle(cornerRadius: 9))
-                .padding(.horizontal, 22).padding(.top, 12)
-                if app == .bar && suite.legacyBarIcon {
-                    ZenHint("Update BarZen to hide its icon.").padding(.top, 6)
-                }
-            }
+            header
+            Divider()
             if let error = suite.errors[app] {
                 ZenHint(error).padding(.horizontal, 22).padding(.top, 10)
             }
             if suite.active.contains(app), let view = suite.owner(app).settingsView(for: suite.moduleID(app)) {
                 view.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                Spacer()
-                UtilityIcon(utility: app).frame(width: 76, height: 76)
-                Text(suite.added.contains(app) ? "This app is off." : "Download this app to start using it.")
-                    .foregroundStyle(.secondary).padding(.bottom, 6)
-                if let requirement = suite.requirement(for: app) {
-                    Text(requirement).foregroundStyle(.secondary).padding(.top, 6)
-                }
-                if suite.busy.contains(app) {
-                    ProgressView().controlSize(.small).padding(.top, 12)
-                } else {
-                    Button(suite.added.contains(app) ? "Enable " + app.displayName : "Download & Enable") {
-                        suite.retry(app)
-                    }.buttonStyle(.borderedProminent).disabled(!suite.canEnable(app)).padding(.top, 12)
-                }
-                Spacer()
-            }
-            if suite.added.contains(app) {
-                Divider()
-                HStack {
-                    if !hasUpdate, let info = suite.version(app) {
-                        Text(info).foregroundStyle(.secondary).font(.callout)
-                    }
-                    if !hasUpdate {
-                        if suite.lastCheckedApp == app, let message = suite.updateMessage {
-                            Text(message).font(.caption).foregroundStyle(.secondary)
-                        }
-                        Button("Check for Updates") {
-                            Task { await suite.checkUpdates(manual: true, only: app) }
-                        }.buttonStyle(.link).disabled(suite.checking || suite.downloading != nil || suite.busy.contains(app))
-                    }
-                    Spacer()
-                    Button("Remove App…") { removing = true }
-                        .disabled(!suite.canEnable(app))
-                        .confirmationDialog("Remove \(app.displayName)?", isPresented: $removing, titleVisibility: .visible) {
-                            Button("Remove App", role: .destructive) { Task { await suite.remove(app) } }
-                        } message: { Text("Your settings and data will stay on this Mac.") }
-                }.padding(.horizontal, 22).frame(height: 40)
+                inactive
             }
         }
+        .confirmationDialog("Remove \(app.displayName)?", isPresented: $removing, titleVisibility: .visible) {
+            Button("Remove App", role: .destructive) { Task { await suite.remove(app) } }
+        } message: { Text("Your settings and data will stay on this Mac.") }
+    }
+
+    private var header: some View {
+        HStack(spacing: 12) {
+            UtilityIcon(utility: app).frame(width: 42, height: 42).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(app.displayName).font(.title2.bold()).lineLimit(1)
+                if let status {
+                    Text(status).font(.callout).foregroundStyle(.secondary)
+                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                }
+            }.layoutPriority(1)
+            Spacer(minLength: 0)
+            if installed {
+                if updating || suite.busy.contains(app) {
+                    ProgressView().controlSize(.small).accessibilityLabel("Downloading")
+                } else if hasUpdate {
+                    AppUpdateAction(suite: suite, app: app).buttonStyle(.borderedProminent).fixedSize()
+                }
+                options
+                Divider().frame(height: 18)
+                UtilitySwitch(suite: suite, utility: app).controlSize(.small)
+            }
+        }
+        .padding(.horizontal, 22).frame(minHeight: 70)
+    }
+
+    private var status: String? {
+        guard installed else { return nil }
+        if updating { return "Downloading update…" }
+        if suite.failedDownloads.contains(app) { return "Download failed" }
+        if suite.checking && suite.lastCheckedApp == app { return "Checking for updates…" }
+        if !hasUpdate, suite.lastCheckedApp == app, let message = suite.updateMessage {
+            return [suite.version(app), message].compactMap { $0 }.joined(separator: " · ")
+        }
+        if suite.needsAccess(app) && !hasUpdate { return suite.appDescription(app) }
+        return suite.version(app)
+    }
+
+    private var options: some View {
+        Menu {
+            Toggle("Show in Menu Bar", isOn: Binding(
+                get: { suite.menuIconEnabled(app) }, set: { suite.setMenuIcon($0, for: app) }))
+                .disabled(!suite.canChangeIcon(app))
+                .accessibilityIdentifier("menuIcon." + app.rawValue)
+            if app == .bar && suite.legacyBarIcon { Text("Update BarZen to hide its icon.") }
+            Divider()
+            Toggle("Automatic Updates", isOn: Binding(
+                get: { suite.automaticUpdates(for: app) },
+                set: { enabled in
+                    suite.setAutomaticUpdates(enabled, for: app)
+                    if enabled { Task { await suite.checkUpdates(manual: true, only: app) } }
+                }))
+                .accessibilityIdentifier("automatic." + app.rawValue)
+            Button("Check for Updates") {
+                Task { await suite.checkUpdates(manual: true, only: app) }
+            }
+            .disabled(suite.checking || suite.downloading != nil || suite.busy.contains(app))
+            Divider()
+            Button("Remove App…", role: .destructive) { removing = true }
+                .disabled(!suite.canEnable(app))
+        } label: {
+            Image(systemName: "ellipsis.circle").font(.system(size: 17))
+                .frame(width: 26, height: 30).contentShape(Rectangle())
+        }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .help("More options").accessibilityLabel(app.displayName + " options")
+        .accessibilityIdentifier("options." + app.rawValue)
+    }
+
+    private var inactive: some View {
+        VStack(spacing: 8) {
+            UtilityIcon(utility: app).frame(width: 76, height: 76).accessibilityHidden(true)
+            Text(installed ? app.displayName + " is off" : app.displayName).font(.title3.bold())
+            Text(suite.requirement(for: app) ?? (installed ? "Turn it on to access its settings." : app.summary))
+                .foregroundStyle(.secondary).multilineTextAlignment(.center)
+            if !installed {
+                if suite.busy.contains(app) {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Button("Download & Enable") { suite.retry(app) }
+                        .buttonStyle(.borderedProminent).disabled(!suite.canEnable(app))
+                        .padding(.top, 6)
+                }
+            }
+        }
+        .padding(.horizontal, 40)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
