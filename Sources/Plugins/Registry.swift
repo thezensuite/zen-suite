@@ -43,7 +43,7 @@ struct PluginRegistry: Codable {
         let architectures: [String]?
         var supportsHost: Bool {
             guard architecture == "arm64" else { return false }
-            if let architectures { return Set(architectures) == ["arm64", "x86_64"] }
+            if let architectures { return architectures == ["arm64", "x86_64"] }
             #if arch(arm64)
             return true
             #else

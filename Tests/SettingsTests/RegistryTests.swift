@@ -24,6 +24,8 @@ final class RegistryTests: XCTestCase {
         #else
         XCTAssertThrowsError(try registry([legacy]))
         #endif
+        legacy["architectures"] = ["arm64", "x86_64", "arm64"]
+        XCTAssertThrowsError(try registry([legacy]))
         legacy["architectures"] = ["i386"]
         XCTAssertThrowsError(try registry([legacy]))
     }
