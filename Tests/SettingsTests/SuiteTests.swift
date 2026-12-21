@@ -76,6 +76,50 @@ final class SuiteTests: XCTestCase {
         XCTAssertNil(defaults.object(forKey: "NSStatusItem Preferred Position BarZen"))
     }
 
+    @MainActor func testShowIconPlacesShortcutsOnVisibleSideOfBarZen() throws {
+        let defaults = try fixture([]).defaults
+        let boundary = "NSStatusItem Preferred Position Boundary"
+        defaults.set(450, forKey: boundary)
+        defaults.set(412, forKey: SuiteIconPosition.preferred)
+        defaults.set(240, forKey: "NSStatusItem Preferred Position BarZen")
+        let names = ["SwitchZen", "ClipboardZen", "LayoutZen"]
+        for (index, name) in names.enumerated() {
+            let key = "NSStatusItem Preferred Position " + name
+            if index > 0 { defaults.set(450 + index, forKey: key) }
+            SuiteIconPosition.prepare(in: defaults, barActive: true, name: name)
+            let position = defaults.double(forKey: key)
+            XCTAssertGreaterThan(position, 0)
+            XCTAssertLessThan(position, 412)
+        }
+        XCTAssertEqual(defaults.double(forKey: boundary), 450)
+        XCTAssertEqual(defaults.double(forKey: SuiteIconPosition.preferred), 412)
+        XCTAssertEqual(defaults.double(forKey: "NSStatusItem Preferred Position BarZen"), 240)
+    }
+
+    @MainActor func testShortcutPreservesCustomPositionUnlessDividerMovesPastIt() throws {
+        let defaults = try fixture([]).defaults
+        let key = "NSStatusItem Preferred Position SwitchZen"
+        let boundary = "NSStatusItem Preferred Position Boundary"
+        func prepare(_ bar: Bool) {
+            SuiteIconPosition.prepare(in: defaults, barActive: bar, name: "SwitchZen")
+        }
+        prepare(false)
+        XCTAssertNil(defaults.object(forKey: key))
+        defaults.set(480, forKey: boundary)
+        defaults.set(365.5, forKey: key)
+        prepare(true)
+        XCTAssertEqual(defaults.double(forKey: key), 365.5)
+        SuiteIconPosition.remember(in: defaults, name: "SwitchZen")
+        defaults.removeObject(forKey: key)
+        prepare(true)
+        XCTAssertEqual(defaults.double(forKey: key), 365.5)
+        defaults.set(310, forKey: boundary)
+        prepare(true)
+        XCTAssertLessThan(defaults.double(forKey: key), 310)
+        XCTAssertGreaterThan(defaults.double(forKey: key), 0)
+        XCTAssertNil(defaults.object(forKey: SuiteIconPosition.preferred))
+    }
+
     @MainActor func testBarRequirementsApplyToAddAndRetryButKeepExistingInstalls() async throws {
         for major in [14, 15, 16, 26, 27, 28] {
             let permitted = major == 15 || major == 26

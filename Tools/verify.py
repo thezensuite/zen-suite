@@ -31,6 +31,15 @@ for slug, pin in pins.items():
 for name, size in (("AppIcon", 1024), ("SuiteTemplate", 18), ("SuiteTemplate@2x", 36)):
     data = (root / "Resources" / (name + ".png")).read_bytes()
     assert struct.unpack(">II", data[16:24]) == (size, size)
+# Registry discovery and offline icon availability are independent. Include
+# artwork for every supported plugin, even when it is not a built-in entry.
+for name in json.loads((root / "Tools/Plugins/plugins.json").read_text()):
+    icons = root / "Resources/Utilities"
+    for suffix, size in (("", 128), ("Template", 18), ("Template@2x", 36)):
+        path = icons / f"{name}{suffix}.png"
+        data = path.read_bytes()
+        assert data.startswith(b"\x89PNG\r\n\x1a\n") and struct.unpack(">II", data[16:24]) == (size, size), path
+    assert (icons / f"{name}-NOTICE.txt").read_text().strip(), name
 print("Verified the host metadata, shared ZenKit revision and icon sizes.")
 
 references = root / "Tests" / "References"
