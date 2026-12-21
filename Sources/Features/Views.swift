@@ -90,66 +90,61 @@ struct QuickPanel: View {
 }
 
 @MainActor
-private struct UpdateBanner: View {
+private struct UpdateFooter: View {
     @ObservedObject var suite: Suite
 
     var body: some View {
         let available = suite.myApps.filter { suite.candidates[$0] != nil }
         let ready = suite.myApps.filter(suite.ready.contains)
-        VStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 4) {
             if let app = suite.downloading {
-                Text("Downloading…").font(.callout.weight(.semibold))
-                ProgressView().progressViewStyle(.linear).controlSize(.small)
-                Text(app.displayName).font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text(app.displayName).lineLimit(1)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Downloading \(app.displayName)")
             } else {
                 if !available.isEmpty {
-                    if suite.failedDownloads.isEmpty {
-                        heading(available, symbol: "arrow.down.circle.fill", status: "available")
-                    } else {
-                        Label("Download failed", systemImage: "exclamationmark.circle")
-                            .font(.callout.weight(.semibold))
-                            .help(available.map(\.displayName).joined(separator: ", "))
-                    }
-                    Button {
+                    let retry = !suite.failedDownloads.isEmpty
+                    let label = available.count == 1 ? "Update" : "Update All (\(available.count))"
+                    action(retry ? "Retry Update" : label,
+                           symbol: retry ? "exclamationmark.circle" : "arrow.down.circle",
+                           apps: available) {
                         Task { await suite.downloadUpdates() }
-                    } label: {
-                        Text(suite.failedDownloads.isEmpty ? (available.count == 1 ? "Update" : "Update All") : "Retry")
-                            .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
                     .disabled(suite.checking || !suite.busy.isEmpty || !suite.stopping.isEmpty)
                 }
                 if !ready.isEmpty {
-                    if !available.isEmpty { Divider() }
-                    heading(ready, symbol: "checkmark.circle.fill", status: "ready")
-                    Button {
+                    action("Restart & Update", symbol: "arrow.clockwise", apps: ready,
+                           hint: "Restart Zen Suite to update") {
                         suite.restartToUpdate()
-                    } label: {
-                        Text("Restart & Update").frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent).disabled(!suite.canRestart)
-                    .help("Restart Zen Suite to apply downloaded updates.")
+                    .disabled(!suite.canRestart)
                     if suite.restartFailed {
                         Text("Quit and reopen Zen Suite to finish.").font(.caption)
                     }
                 }
             }
         }
-        .padding(10).frame(maxWidth: .infinity)
-        .background(.background.opacity(0.65), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator.opacity(0.45)))
-        .padding(.vertical, 4)
+        .font(.callout.weight(.medium))
+        .padding(.horizontal, 9)
     }
 
-    private func heading(_ apps: [Utility], symbol: String, status: String) -> some View {
-        let count = apps.count == 1 ? "1 update" : "\(apps.count) updates"
-        let names = apps.map(\.displayName).joined(separator: ", ")
-        return HStack(spacing: 4) {
-            Image(systemName: symbol).foregroundStyle(Color.accentColor).accessibilityHidden(true)
-            Text("\(count) \(status)").lineLimit(1).minimumScaleFactor(0.9)
+    private func action(_ title: String, symbol: String, apps: [Utility],
+                        hint: String = "Update", perform: @escaping () -> Void) -> some View {
+        let description = hint + " " + apps.map(\.displayName).joined(separator: ", ")
+        return Button(action: perform) {
+            HStack(spacing: 6) {
+                Image(systemName: symbol).accessibilityHidden(true)
+                Text(title).lineLimit(1).minimumScaleFactor(0.9)
+            }
+            .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+            .contentShape(Rectangle())
         }
-        .font(.callout.weight(.semibold))
-        .help(names).accessibilityElement(children: .combine).accessibilityHint(names)
+        .buttonStyle(.link)
+        .help(description)
+        .accessibilityHint(description)
     }
 }
 
@@ -162,16 +157,21 @@ struct SuiteSettings: View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
                 navigation(.suite, "Zen Suite", "square.grid.2x2.fill")
-                if !suite.candidates.isEmpty || !suite.ready.isEmpty || suite.downloading != nil {
-                    UpdateBanner(suite: suite)
-                }
                 navigation(.discover, "Discover", "safari")
                 if !suite.added.isEmpty {
                     Text("My Apps").font(.caption.bold()).foregroundStyle(.secondary)
                         .padding(.top, 14).padding(.leading, 9)
-                    ForEach(suite.myApps) { navigation(.app($0), $0.displayName, $0.symbol) }
+                    ScrollView {
+                        VStack(spacing: 6) {
+                            ForEach(suite.myApps) { navigation(.app($0), $0.displayName, $0.symbol) }
+                        }
+                    }.scrollBounceBehavior(.basedOnSize)
+                } else {
+                    Spacer()
                 }
-                Spacer()
+                if !suite.candidates.isEmpty || !suite.ready.isEmpty || suite.downloading != nil {
+                    UpdateFooter(suite: suite)
+                }
                 Text("Zen Suite  \(suite.host.services.version)")
                     .font(.caption).foregroundStyle(.secondary).padding(.leading, 9)
             }.padding(12).frame(width: 174).background(.quaternary.opacity(0.55))

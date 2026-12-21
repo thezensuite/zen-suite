@@ -35,7 +35,7 @@ Older standalone builds may lack the shared lock. Avoid launching them while the
 
 Zen Suite checks for updates to installed apps at launch, every six hours, when you open Settings and when your Mac wakes. Automatic checks within five minutes of the last check are skipped. **Check for Updates** in My Apps checks immediately.
 
-- With **Automatically update apps** on, Zen Suite downloads and verifies updates in the background. With it off, use **Update** or **Update All** in the sidebar.
+- With **Automatically update apps** on, Zen Suite downloads and verifies updates in the background. With it off, use **Update** or **Update All** above the version number at the bottom of the sidebar.
 - Choose **Restart & Update** to reopen Zen Suite and apply downloaded updates, or wait until the next launch. Apps that haven’t run in this session pick up their updates the next time you enable them.
 - The Zen Suite host itself uses Sparkle. Its update controls are in **System**.
 

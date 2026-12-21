@@ -452,7 +452,7 @@ final class SuiteTests: XCTestCase {
         await suite.shutdown()
     }
 
-    @MainActor func testUpdateBannerPreviews() async throws {
+    @MainActor func testUpdateFooterPreviews() async throws {
         let (suite, _) = try updateFixture()
         let icons = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Resources/Utilities")
@@ -463,12 +463,30 @@ final class SuiteTests: XCTestCase {
             XCTAssertTrue(image.setName(app.displayName))
             registered.append(image)
         }
-        await suite.checkUpdates()
-        for state in ["available", "ready"] {
+        var navigation = [Bool: Data]()
+        var footer = [Bool: Data]()
+        for state in ["idle", "available", "ready"] {
+            if state == "available" { await suite.checkUpdates() }
             if state == "ready" { await suite.downloadUpdates() }
             for dark in [false, true] {
                 let data = try ZenSnapshot.render(SuiteSettings(suite: suite), dark: dark)
-                XCTAssertNotNil(NSImage(data: data))
+                // Compare the sidebar against the idle render on this OS and appearance.
+                let image = try XCTUnwrap(NSBitmapImageRep(data: data)?.cgImage)
+                let scale = CGFloat(image.height) / 610
+                func sidebar(_ y: CGFloat, _ height: CGFloat) throws -> Data {
+                    let rect = CGRect(x: 0, y: y * scale, width: 174 * scale, height: height * scale)
+                    let crop = try XCTUnwrap(image.cropping(to: rect))
+                    return try XCTUnwrap(NSBitmapImageRep(cgImage: crop).representation(using: .png, properties: [:]))
+                }
+                let list = try sidebar(0, 500)
+                let controls = try sidebar(500, 80)
+                if state == "idle" {
+                    navigation[dark] = list
+                    footer[dark] = controls
+                } else {
+                    try ZenSnapshot.compare(list, to: XCTUnwrap(navigation[dark]))
+                    XCTAssertNotEqual(controls, footer[dark], "Expected the update action above the version")
+                }
                 if let path = ProcessInfo.processInfo.environment["ZEN_SNAPSHOT_OUTPUT"] {
                     let root = URL(fileURLWithPath: path)
                     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
