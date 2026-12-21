@@ -71,10 +71,12 @@ token or changes to standalone release triggers are needed.
   the plan and archive digest, compares uploaded draft bytes and promotes
   the same files without another build or Apple submission. A previously published SHA
   is a no-op. Build numbers sort by major, minor and patch.
-- In each utility, **Zen Suite plugin** listens for its original build workflow
-  to complete, checks the publication job and matches the public tag to its SHA.
-  Rehearsal and PR runs cannot attach files. A manual dispatch on main backfills
-  the current stable release. The job never overwrites an asset.
+- Each utility can opt into independent plugin preparation during the app
+  rehearsal. The optional plan uses the standalone version calculator.
+  The producer never creates a release or updates Sparkle. Both native
+  loader checks must pass before the exact signed bytes can be attached.
+  A separate publication event can reuse that artifact. Only an explicitly
+  requested backfill may rebuild a missing public plugin.
 - The host checks https://thezensuite.com/api/plugins?names=2 at launch, on wake,
   when opening Settings and every six hours with a five-minute cooldown. Manual update
   checks force a refresh. The last validated catalog is cached for offline use.
@@ -131,3 +133,22 @@ The SDK checks the signing job and unexpired artifact, uses the reserved
 test version `0.0.0` and returns no release ID. Signing and notarization
 run in the existing protected environment. Both native loaders must pass.
 The attach job stays skipped, and no catalog announcement is sent.
+
+
+## Parallel utility workflows
+
+Keep the planner in `Tools/Plugins/parallel.py` and each utility copy at
+`ci/plugin_parallel.py` byte-identical. This lets the unprivileged planner
+evolve independently from the reviewed, SHA-pinned signing SDK.
+Run `python3 -B ci/test_plugin_parallel.py` before synchronizing the file.
+Use the existing SDK for stage, signing, native load checks and attachment.
+
+The standalone workflow emits a short-lived plan marker on protected main.
+The plugin workflow reads only its name and never executes an app artifact.
+A single queue serializes producer and attachment events per repository.
+A producer that finishes first saves its signed module. A later publication
+selects that run's exact digest, attempt, version, SHA and artifact ID.
+A producer that finishes last checks the live release before attachment.
+A mismatched release or an existing asset cannot be overwritten. Inspect
+Apple submission history and pending workflows before manually backfilling
+a missing or expired artifact. A plugin failure never blocks the app.

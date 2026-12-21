@@ -74,6 +74,7 @@ def sdk_only(commit):
     # A reviewed SDK maintenance merge must not publish a new desktop host.
     allowed = {".github/workflows/build.yml", "Tools/Plugins/plugins.json",
                "Tools/Plugins/build.py", "Sources/Plugins/PluginCheck.swift",
+               "Tools/Plugins/parallel.py", "ci/test_plugin_parallel.py",
                "ci/README.md", "ci/plugin.py", "ci/sign.sh", "ci/test_release.py",
                "ci/release.py"}
     files = commit.get("files", [])
