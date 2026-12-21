@@ -77,8 +77,12 @@ def sdk_only(commit):
                "ci/README.md", "ci/plugin.py", "ci/sign.sh", "ci/test_release.py",
                "ci/release.py"}
     files = commit.get("files", [])
-    return (commit["commit"]["message"].startswith("[sdk only] ") and
-            0 < len(files) < 300 and all(f["filename"] in allowed and
+    message = commit["commit"]["message"]
+    if message.startswith("[delivery only] "):
+        allowed = {"ci/release.py", "ci/test_release.py", "ci/README.md"}
+    elif not message.startswith("[sdk only] "):
+        return False
+    return (0 < len(files) < 300 and all(f["filename"] in allowed and
             f.get("previous_filename", f["filename"]) in allowed for f in files))
 
 
@@ -89,7 +93,7 @@ def plan():
     host = not stable or stable["target_commitish"] != sha
     if host and stable and os.environ.get("GITHUB_EVENT_NAME") == "workflow_run":
         if sdk_only(api("commits/" + sha)):
-            print("Verified SDK maintenance commit. Skipping automatic host release.")
+            print("Verified maintenance commit. Skipping automatic host release.")
             host = False
     version = plistlib.loads((ROOT / "Info.plist").read_bytes())["CFBundleShortVersionString"]
     if previous:
@@ -127,6 +131,48 @@ def verify_uploads(tag, files):
             require(digest(Path(directory) / path.name) == digest(path), "Uploaded asset mismatch")
 
 
+def asset_identity(assets):
+    # Download counters can change while we compare the actual bytes.
+    return sorted((a["id"], a["name"], a["state"], a["digest"]) for a in assets)
+
+
+def verify_draft(draft, tag, sha, files):
+    require(draft["draft"] and not draft["prerelease"] and draft["tag_name"] == tag
+            and draft["target_commitish"] == sha, "Unexpected release draft")
+    expected = {path.name: digest(path) for path in files}
+    assets = draft["assets"]
+    require(len(assets) == len(expected) and {item["name"] for item in assets} == set(expected),
+            "Unexpected draft assets")
+    for item in assets:
+        require(item["state"] == "uploaded" and item["digest"] == "sha256:" + expected[item["name"]],
+                "Draft digest mismatch")
+        data = sp.check_output(["gh", "api", f"repos/{REPO}/releases/assets/{int(item['id'])}",
+                                "-H", "Accept: application/octet-stream"])
+        require(hashlib.sha256(data).hexdigest() == expected[item["name"]], "Draft bytes changed")
+
+
+def promote(tag, sha, assets, prior):
+    releases = api("releases?per_page=100")
+    drafts = [r for r in releases if r["draft"]]
+    require(len(drafts) == 1, "Expected exactly one draft")
+    draft = drafts[0]
+    verify_draft(draft, tag, sha, assets)
+    route = "releases/" + str(int(draft["id"]))
+    require(current() == sha and not api("git/matching-refs/tags/" + tag), "Main or tag changed")
+    if prior:
+        require(api("releases/latest")["id"] == prior["id"], "Latest release changed")
+    else:
+        require(not any(not r["draft"] and not r["prerelease"] for r in releases), "First release changed")
+    fresh = api(route)
+    require(fresh["draft"] and not fresh["prerelease"] and fresh["tag_name"] == tag
+            and fresh["target_commitish"] == sha and asset_identity(fresh["assets"]) == asset_identity(draft["assets"]),
+            "Draft changed before promotion")
+    gh("api", "-X", "PATCH", f"repos/{REPO}/{route}", "-F", "draft=false", "-f", "make_latest=true")
+    verify_uploads(tag, assets)
+    require(api("releases/latest")["id"] == draft["id"] and api("commits/" + tag)["sha"] == sha,
+            "Published host or tag mismatch")
+
+
 def publish(plan):
     sha = current()
     require(sha == plan["sha"], "Stale release")
@@ -141,10 +187,10 @@ def publish(plan):
                  f"[Build instructions](https://github.com/{REPO}/tree/{tag}#build-a-local-preview)")
         assets = [FINAL / name for name in (filename(plan), filename(plan) + ".sha256", "appcast.xml")]
         require(all(p.is_file() for p in assets), "Incomplete host release")
-        gh("release", "create", tag, "-R", REPO, "--target", sha, "--latest", "--title",
+        require(not api("git/matching-refs/tags/" + tag), "Unexpected existing tag")
+        gh("release", "create", tag, "-R", REPO, "--target", sha, "--draft", "--title",
            "Zen Suite " + plan["version"], "--notes", notes, *assets)
-        verify_uploads(tag, assets)
-        require(api("releases/latest")["tag_name"] == tag, "Host was not marked latest")
+        promote(tag, sha, assets, prior)
 
 
 if __name__ == "__main__":

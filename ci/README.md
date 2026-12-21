@@ -112,3 +112,15 @@ Use the explicit `[sdk only] ` commit title prefix only for SDK maintenance
 changes on the allowlist in ci/release.py. Main checks still run. The automatic
 host release skips just that maintenance commit. Manual host dispatch and
 ordinary product releases retain their usual behavior.
+
+## Host release verification
+
+For changes limited to the release planner, its tests and this guide, use the
+reviewed `[delivery only] ` prefix. It never skips CI or a manual dispatch.
+Ordinary product changes still follow the automatic release path.
+
+After the candidate, signing and smoke jobs pass, stage a draft. Compare all
+three downloaded draft assets with the tested bytes before publishing that
+draft by numeric ID. Recheck the published assets, latest release and tag.
+On failure inspect the draft, tag, run and current main before recovery.
+Never rerun signing to repair a public download, catalog or website mismatch.

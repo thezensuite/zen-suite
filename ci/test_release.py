@@ -30,6 +30,42 @@ class ReleaseTests(unittest.TestCase):
         files.append({"filename": "Sources/Launcher/main.swift"})
         self.assertFalse(r.sdk_only(data))
 
+    def test_delivery_only_scope(self):
+        data = dict(commit=dict(message="[delivery only] Verify drafts"),
+                    files=[dict(filename="ci/release.py")])
+        self.assertTrue(r.sdk_only(data))
+        data["files"].append(dict(filename="Tools/Plugins/build.py"))
+        self.assertFalse(r.sdk_only(data))
+
+    def test_promote_compares_draft_and_public_assets(self):
+        path = self.tmp / "host.dmg"
+        path.write_bytes(b"checked")
+        asset = dict(id=2, name=path.name, digest="sha256:" + r.digest(path), state="uploaded")
+        draft = dict(id=4, draft=True, prerelease=False, tag_name="v1.0.0",
+                     target_commitish="a"*40, assets=[asset])
+        args = ("v1.0.0", "a"*40, [path], dict(id=3))
+        for bad in [dict(draft=False), dict(assets=[]), dict(assets=[asset, asset]),
+                    dict(assets=[dict(asset, digest="bad")]), dict(target_commitish="b"*40)]:
+            with patch.object(r, "api", return_value=[dict(draft, **bad)]), patch.object(r, "gh") as gh:
+                with self.assertRaises(ValueError):
+                    r.promote(*args)
+                gh.assert_not_called()
+        for content, fresh, ok in [(b"changed", draft, False), (b"checked", dict(draft, assets=[]), False),
+                                   (b"checked", draft, True)]:
+            replies = [[draft], [], dict(id=3), fresh, dict(id=4), dict(sha="a"*40)]
+            with patch.object(r, "api", side_effect=replies), patch.object(r, "current", return_value=args[1]), \
+                    patch.object(r.sp, "check_output", return_value=content), patch.object(r, "gh") as gh, \
+                    patch.object(r, "verify_uploads") as verify:
+                if ok:
+                    r.promote(*args)
+                    gh.assert_called_once()
+                    self.assertIn("draft=false", gh.call_args.args)
+                    verify.assert_called_once_with(args[0], args[2])
+                else:
+                    with self.assertRaises(ValueError):
+                        r.promote(*args)
+                    gh.assert_not_called()
+
     def test_initial(self):
         result = self.run_plan()
         self.assertTrue(result["host"])
