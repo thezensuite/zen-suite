@@ -108,7 +108,8 @@ public final class SuiteApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
               let defaults = UserDefaults(suiteName: namespace),
               host.modules.map(\.id) == Utility.allCases.map(\.id) else { throw CocoaError(.fileReadCorruptFile) }
         let suite = Suite(host: host, defaults: defaults)
-        let images = ["SuiteTemplate", "MenuBarTemplate"] + Utility.allCases.flatMap { [$0.displayName, $0.displayName + "Template"] }
+        let iconNames = Utility.allCases.map(\.displayName) + ["LayoutZen"]
+        let images = ["SuiteTemplate", "MenuBarTemplate"] + iconNames.flatMap { [$0, $0 + "Template"] }
         for name in images where NSImage(named: name)?.isValid != true {
             throw ZenModuleError.unavailable(name)
         }
