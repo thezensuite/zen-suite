@@ -82,6 +82,7 @@ final class SuiteTests: XCTestCase {
             let frame = CGRect(x: x, y: y, width: count > 0 ? 26 : 38, height: 37)
             return MenuBarSpacing.needsCompactSpacing(frames: [frame], safeArea: area, compactCount: count)
         }
+        XCTAssertTrue(compact(794, count: 0))
         XCTAssertTrue(compact(831, count: 0))
         XCTAssertTrue(compact(879, count: 4))
         XCTAssertFalse(compact(1050, count: 1))
@@ -714,10 +715,6 @@ final class SuiteTests: XCTestCase {
         suite.setMenuIcon(true, for: .switcher)
         try verify(SuiteSettings(suite: suite), "primary")
         suite.destination = .app(.clipboard)
-        if let output = ProcessInfo.processInfo.environment["ZEN_SNAPSHOT_OUTPUT"] {
-            let dark = try ZenSnapshot.render(SuiteSettings(suite: suite), dark: true)
-            try dark.write(to: URL(fileURLWithPath: output).appendingPathComponent("app-dark.png"))
-        }
         try verify(SuiteSettings(suite: suite), "app")
         try verify(QuickPanel(suite: suite, open: { _ in }, settings: { _ in }), "panel")
         await suite.shutdown()

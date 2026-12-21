@@ -16,9 +16,10 @@ enum MenuBarSpacing {
         // AppKit can start hiding items a little before the camera housing.
         // Allow for the width that expanding all compact buttons would add.
         let reserve = CGFloat(compactCount) * 12 + 36
+        // A fully clipped item can sit more than one button inside the notch.
         return frames.contains {
             abs($0.minY - safeArea.minY) <= 5 &&
-            $0.maxX > safeArea.minX && $0.minX < safeArea.minX + reserve
+            $0.maxX > safeArea.minX - 48 && $0.minX < safeArea.minX + reserve
         }
     }
 
