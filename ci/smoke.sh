@@ -12,7 +12,8 @@ verify() {
     hdiutil attach -readonly -quiet -nobrowse -noautoopen -mountpoint "$mount" "$1"
     trap 'hdiutil detach -quiet "$mount"' EXIT
     local app="$mount/Zen Suite.app"
-    codesign --verify --strict --deep "$app"
+    bash Tools/check-slices.sh "$app"
+    codesign --verify --all-architectures --strict --deep "$app"
     test "$(plutil -extract ZenPluginTeam raw "$app/Contents/Info.plist")" = "$team"
     ! test -e "$app/Contents/Resources/PreviewCatalog.json" || exit 1
     "$app/Contents/MacOS/ZenSuite" --check-bundle

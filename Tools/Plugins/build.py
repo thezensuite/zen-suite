@@ -3,7 +3,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import platform
 import plistlib
 import re
 import subprocess
@@ -21,7 +20,7 @@ def run(*args):
 
 def sign(path, *options):
     run("codesign", "--force", "--sign", "-", *options, path)
-    run("codesign", "--verify", "--strict", path)
+    run("codesign", "--verify", "--all-architectures", "--strict", path)
 
 
 def swift_sources(directory):
@@ -32,16 +31,18 @@ def swift_sources(directory):
 
 
 class Build:
-    def __init__(self, stage):
-        self.stage = stage
+    def __init__(self, stage, arch):
+        self.stage = stage / arch
+        self.stage.mkdir()
         self.app = stage / "image/Zen Suite.app"
-        self.fw = self.app / "Contents/Frameworks"
+        self.fw = self.stage / "Frameworks"
+        self.fw.mkdir()
         self.feed = stage / "PluginFeed"
-        self.mod = stage / "Modules"
+        self.mod = self.stage / "Modules"
         self.mod.mkdir()
-        self.feed.mkdir()
-        self.target = ["-target", platform.machine() + "-apple-macosx14.0"]
-        self.flags = [*self.target, "-I", self.mod, "-L", self.fw, "-F", self.fw]
+        self.feed.mkdir(exist_ok=True)
+        self.target = ["-target", arch + "-apple-macosx14.0"]
+        self.flags = [*self.target, "-I", self.mod, "-L", self.fw, "-F", self.app / "Contents/Frameworks"]
         self.libs = ["-framework", "AppKit"]
 
     def runtime(self):
@@ -51,7 +52,6 @@ class Build:
                 "-module-name", name, "-emit-module-path", self.mod / f"{name}.swiftmodule",
                 "-Xlinker", "-install_name", "-Xlinker", f"@rpath/{lib.name}",
                 *swift_sources(CHECKOUTS / "zen-kit/Sources" / name), "-o", lib)
-            sign(lib)
             self.libs.append("-l" + name)
 
     def plugin(self, name, checkout, version):
@@ -108,36 +108,56 @@ import ZenUI
         run("swiftc", *self.flags, *self.libs, "-I", work, "-O", "-emit-library", "-module-name", module,
             work / "core.o", *sources, entry, "-Xlinker", "-install_name", "-Xlinker",
             f"@rpath/{binary.name}", "-o", binary)
-        sign(binary, "--identifier", f"com.thezensuite.ZenSuite.plugin.{name}.api1.v{version}")
-        sha = hashlib.sha256(binary.read_bytes()).hexdigest()
-        binary.rename(self.feed / f"{name}-{version}-{sha[:16]}.dylib")
-        return dict(name=name, version=version, api=1, sha256=sha)
+        return binary
 
     def host(self):
-        info = self.app / "Contents/Info.plist"
-        plist = plistlib.loads(info.read_bytes())
-        catalog = self.feed / "catalog.json"
-        plist.update(SUPublicEDKey="", SUAutomaticallyUpdate=False, SUEnableAutomaticChecks=False)
-        if catalog.exists():
-            (self.app / "Contents/Resources/PreviewCatalog.json").write_bytes(catalog.read_bytes())
-            plist["ZenPreviewCatalog"] = hashlib.sha256(catalog.read_bytes()).hexdigest()
-        else:
-            plist["ZenPluginTeam"] = "QV4XXX873U"
-        info.write_bytes(plistlib.dumps(plist))
         src = ROOT / "Sources"
         sources = [p for folder in ["App", "Features", "Plugins"] for p in swift_sources(src / folder)]
         run("swiftc", *self.flags, *self.libs, "-O", "-D", "DYNAMIC_HOST", "-module-name", "ZenSuiteModule",
             *sources, src / "Launcher/main.swift", "-Xlinker", "-rpath", "-Xlinker",
-            "@executable_path/../Frameworks", "-o", self.app / "Contents/MacOS/ZenSuite")
-        sign(self.app)
+            "@executable_path/../Frameworks", "-o", self.stage / "ZenSuite")
+
+
+def combine(inputs, output):
+    run("lipo", "-create", *inputs, "-output", output)
+    for arch in ("arm64", "x86_64"):
+        run("lipo", output, "-verify_arch", arch)
+
+
+def assemble(stage):
+    builds = [Build(stage, arch) for arch in ("arm64", "x86_64")]
+    app = builds[0].app
+    for build in builds:
+        build.runtime()
+        build.host()
+    for lib in builds[0].fw.glob("libZen*.dylib"):
+        path = app / "Contents/Frameworks" / lib.name
+        combine([b.fw / lib.name for b in builds], path)
+        sign(path)
+    combine([b.stage / "ZenSuite" for b in builds], app / "Contents/MacOS/ZenSuite")
+
+    info = app / "Contents/Info.plist"
+    plist = plistlib.loads(info.read_bytes())
+    plist.update(SUPublicEDKey="", SUAutomaticallyUpdate=False, SUEnableAutomaticChecks=False)
+    if os.environ.get("ZEN_PLUGIN_SOURCE"):
+        name, version = os.environ["ZEN_PRODUCT"], os.environ["ZEN_VERSION"]
+        checkout = Path(os.environ["ZEN_PLUGIN_SOURCE"]).resolve()
+        binary = stage / "plugin.dylib"
+        combine([b.plugin(name, checkout, version) for b in builds], binary)
+        sign(binary, "--identifier", f"com.thezensuite.ZenSuite.plugin.{name}.api1.v{version}")
+        sha = hashlib.sha256(binary.read_bytes()).hexdigest()
+        feed = builds[0].feed
+        binary.rename(feed / f"{name}-{version}-{sha[:16]}.dylib")
+        entry = dict(name=name, version=version, api=1, sha256=sha)
+        catalog = (json.dumps(dict(plugins=[entry])) + "\n").encode()
+        (feed / "catalog.json").write_bytes(catalog)
+        (app / "Contents/Resources/PreviewCatalog.json").write_bytes(catalog)
+        plist["ZenPreviewCatalog"] = hashlib.sha256(catalog).hexdigest()
+    else:
+        plist["ZenPluginTeam"] = "QV4XXX873U"
+    info.write_bytes(plistlib.dumps(plist))
+    sign(app)
 
 
 if __name__ == "__main__":
-    build = Build(Path(sys.argv[1]).resolve())
-    build.runtime()
-    # Used exclusively by the utility repository, against its own checked-out release.
-    if os.environ.get("ZEN_PLUGIN_SOURCE"):
-        plugin = build.plugin(os.environ["ZEN_PRODUCT"], Path(os.environ["ZEN_PLUGIN_SOURCE"]).resolve(),
-                              os.environ["ZEN_VERSION"])
-        (build.feed / "catalog.json").write_text(json.dumps(dict(plugins=[plugin])) + "\n")
-    build.host()
+    assemble(Path(sys.argv[1]).resolve())

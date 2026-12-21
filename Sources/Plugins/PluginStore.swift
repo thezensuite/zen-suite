@@ -142,8 +142,14 @@ struct PluginSource {
         if localHash != nil || base.host != "github.com" {
             return try await catalog().release(for: utility)
         }
+        #if arch(x86_64)
+        // An API 1 filename alone cannot distinguish an old thin release.
+        guard let entry = try await registry().entry(utility) else { throw PluginError.incompatible }
+        return entry.release
+        #else
         let url = URL(string: "https://api.github.com/repos/thezensuite/\(utility.repo)/releases?per_page=15")!
         return try Self.select(await fetch(url, limit: 1024 * 1024), for: utility)
+        #endif
     }
 
     func download(_ release: PluginRelease, for utility: Utility) async throws -> Data {

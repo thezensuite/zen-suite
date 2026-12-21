@@ -8,18 +8,22 @@ permissions:
   contents: read
 jobs:
   test:
+    name: test (${{ matrix.runner }}, ${{ matrix.major }})
     strategy:
       fail-fast: false
       matrix:
         include:
           - { runner: macos-15, major: 15 }
+          - { runner: macos-15-intel, major: 15 }
           - { runner: macos-26, major: 26 }
+          - { runner: macos-26-intel, major: 26 }
           - { runner: xcode-27, major: 27 }
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Verify host OS and report toolchain
         run: |
           sw_vers
+          test "$(uname -m)" = "${{ endsWith(matrix.runner, '-intel') && 'x86_64' || 'arm64' }}"
           swift --version
           test "$(sw_vers -productVersion | cut -d. -f1)" = "${{ matrix.major }}"
           echo "ZEN_SNAPSHOT_OUTPUT=$RUNNER_TEMP/ZenSnapshots" >> "$GITHUB_ENV"
