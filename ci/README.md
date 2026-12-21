@@ -87,7 +87,7 @@ token or changes to standalone release triggers are needed.
   module layout. Review ABI changes together and bump the API and file name for a
   breaking change. The utility workflow tests the pinned SDK host in isolation
   before upload. New API 1 products require a reviewed registry entry, an icon
-  and a publishing workflow. They can appear in My Apps without recompiling
+  and a publishing workflow. They can appear in the app list without recompiling
   the host. New permissions, architectures or ABI revisions need host support.
   The separate registry.yml job announces artifacts after attachment with
   GitHub OIDC. Manual dispatch on main can recover a missed notification.

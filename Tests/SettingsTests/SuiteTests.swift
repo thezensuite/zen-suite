@@ -32,12 +32,12 @@ private final class Probe: ZenModule {
 final class SuiteTests: XCTestCase {
     @MainActor private func fixture(_ modules: [any ZenModule], saved: [String: Any] = [:],
                                     systemMajor: Int = ProcessInfo.processInfo.operatingSystemVersion.majorVersion,
-                                    store: PluginStore? = nil) throws -> Suite {
+                                    store: PluginStore? = nil, services: ZenServices? = nil) throws -> Suite {
         let id = "test.zen." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: id))
         addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: id) }
         for (key, value) in saved { defaults.set(value, forKey: key) }
-        let services = ZenServices(previewLogin: .off, trusted: false, updates: .unavailable, version: "0.1.0")
+        let services = services ?? ZenServices(previewLogin: .off, trusted: false, updates: .unavailable, version: "0.1.0")
         let host = try ZenModuleHost(modules: modules, services: services, namespace: id)
         let probes = modules.compactMap { $0 as? Probe }
         let ids = Dictionary(uniqueKeysWithValues: zip(Utility.allCases, probes.map(\.id)))
@@ -540,6 +540,7 @@ final class SuiteTests: XCTestCase {
         defer { for image in registered { image.setName(nil) } }
         suite.setMenuIcon(true, for: .switcher)
         suite.setMenuIcon(true, for: .clipboard)
+        var header = [Bool: Data]()
         var navigation = [Bool: Data]()
         var footer = [Bool: Data]()
         for state in ["idle", "available", "partial", "ready"] {
@@ -566,12 +567,15 @@ final class SuiteTests: XCTestCase {
                     return try XCTUnwrap(NSBitmapImageRep(cgImage: crop).representation(using: .png, properties: [:]))
                 }
                 // Status controls can change, but names and locations must stay fixed.
-                let list = try sidebar(0, 460, width: 152)
+                let title = try sidebar(0, 60)
+                let list = try sidebar(60, 400, width: 152)
                 let controls = try sidebar(584, 30)
                 if state == "idle" {
+                    header[dark] = title
                     navigation[dark] = list
                     footer[dark] = controls
                 } else {
+                    try ZenSnapshot.compare(title, to: XCTUnwrap(header[dark]))
                     try ZenSnapshot.compare(list, to: XCTUnwrap(navigation[dark]))
                     XCTAssertNotEqual(controls, footer[dark], "Expected the update action at the bottom of the sidebar")
                 }
@@ -595,17 +599,34 @@ final class SuiteTests: XCTestCase {
         let record = ProcessInfo.processInfo.environment["ZEN_RECORD_SNAPSHOTS"] == "1"
 
         @MainActor func verify<V: View>(_ view: V, _ name: String) throws {
-            try ZenSnapshot.verify(view, name: name, directory: dir, record: record)
+            if !record, let output = ProcessInfo.processInfo.environment["ZEN_SNAPSHOT_OUTPUT"], !output.isEmpty {
+                let folder = URL(fileURLWithPath: output)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let major = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+                let references = ZenSnapshot.referenceDirectory(dir, major: major)
+                for dark in [false, true] {
+                    let file = name + (dark ? "-dark.png" : "-light.png")
+                    let image = try ZenSnapshot.render(view, dark: dark)
+                    try image.write(to: folder.appendingPathComponent(file))
+                    XCTAssertNoThrow(try ZenSnapshot.compare(image, to: Data(contentsOf: references.appendingPathComponent(file))), file)
+                }
+            } else {
+                try ZenSnapshot.verify(view, name: name, directory: dir, record: record)
+            }
         }
         suite.enable(.switcher)
         suite.setMenuIcon(true, for: .switcher)
         try verify(SuiteSettings(suite: suite), "primary")
         suite.destination = .app(.clipboard)
         try verify(SuiteSettings(suite: suite), "app")
-        suite.destination = .system
-        try verify(SuiteSettings(suite: suite), "system")
         try verify(QuickPanel(suite: suite, open: { _ in }, settings: { _ in }), "panel")
         await suite.shutdown()
+
+        let services = ZenServices(previewLogin: .approvalRequired, trusted: true, updates: .automatic, version: "0.1.5")
+        let system = try fixture(Suite.modules(), services: services)
+        system.hideSuite = true
+        try verify(SuiteSettings(suite: system), "system")
+        await system.shutdown()
 
         let fresh = try fixture(Suite.modules())
         try verify(SuiteSettings(suite: fresh), "fresh")

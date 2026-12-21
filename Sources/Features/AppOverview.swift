@@ -1,40 +1,46 @@
 import SwiftUI
 import ZenUI
+import ZenSystem
+import ZenCompatibility
 
 @MainActor
 struct AppOverview: View {
-    @Environment(\.colorScheme) private var scheme
     @ObservedObject var suite: Suite
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                if !suite.renamed.isEmpty { nameChanges }
-                HStack {
-                    Text("Menu Bar").font(.headline)
-                    Spacer()
-                    Text("Live preview").font(.caption).foregroundStyle(.secondary)
-                }
-                MenuPreview(suite: suite).padding(.bottom, 10)
-                HStack {
-                    Text("Apps").font(.headline)
-                    Spacer()
-                    Text("\(suite.active.count) enabled").font(.caption).foregroundStyle(.secondary)
-                }
-                VStack(spacing: 0) {
-                    ForEach(suite.available) { app in
-                        if app != suite.available.first { Divider().padding(.horizontal, 13) }
-                        appRow(app)
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    if !suite.renamed.isEmpty { nameChanges }
+                    HStack {
+                        Text("Menu Bar").font(.headline)
+                        Spacer()
+                        Text("Live preview").font(.caption).foregroundStyle(.secondary)
                     }
+                    MenuPreview(suite: suite) {
+                        withAnimation { proxy.scrollTo("system", anchor: .bottom) }
+                    }.padding(.bottom, 10)
+                    HStack {
+                        Text("Apps").font(.headline)
+                        Spacer()
+                        Text("\(suite.active.count) enabled").font(.caption).foregroundStyle(.secondary)
+                    }
+                    VStack(spacing: 0) {
+                        ForEach(suite.available) { app in
+                            if app != suite.available.first { Divider().padding(.horizontal, 13) }
+                            appRow(app)
+                        }
+                    }
+                    .overviewPanel()
+                    ZenHint("Turn on an app to download it. Turning it off keeps your settings and data.")
+                    if let message = suite.updateMessage { ZenHint(message) }
+                    SystemSection(suite: suite, services: suite.host.services)
+                        .padding(.top, 4).id("system")
                 }
-                .background(Color.white.opacity(scheme == .dark ? 0.06 : 0.78), in: RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.separator.opacity(0.6)))
-                ZenHint("Turn on an app to download it. Turning it off keeps your settings and data.")
-                if let message = suite.updateMessage { ZenHint(message) }
+                .padding(.vertical, 16).padding(.horizontal, 22)
             }
-            .padding(.vertical, 18).padding(.horizontal, 22)
+            .scrollBounceBehavior(.basedOnSize)
         }
-        .scrollBounceBehavior(.basedOnSize)
         Divider()
         HStack {
             Toggle("Auto-update apps", isOn: $suite.automatic)
@@ -45,8 +51,11 @@ struct AppOverview: View {
             Spacer()
             if suite.checking { ProgressView().controlSize(.small) }
             Button { Task { await suite.checkUpdates(manual: true) } } label: {
-                Label("Check for Updates", systemImage: "arrow.triangle.2.circlepath")
+                Label("Check for App Updates", systemImage: "arrow.triangle.2.circlepath")
             }.buttonStyle(.plain).disabled(suite.checking || !suite.busy.isEmpty)
+            Divider().frame(height: 16).padding(.horizontal, 6)
+            Button { NSApp.terminate(nil) } label: { Label("Quit", systemImage: "power") }
+                .buttonStyle(.plain).keyboardShortcut("q").accessibilityIdentifier("zen.quit")
         }
         .padding(.horizontal, 22).frame(height: ZenMetrics.footerHeight)
     }
@@ -124,8 +133,111 @@ struct AppOverview: View {
 }
 
 @MainActor
+private struct SystemSection: View {
+    @ObservedObject var suite: Suite
+    @ObservedObject var services: ZenServices
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("System").font(.headline)
+                Spacer()
+                Button("Check for Zen Suite Updates", action: services.checkNow)
+                    .buttonStyle(.link).font(.callout)
+                    .disabled(services.updates == .unavailable)
+                    .accessibilityIdentifier("zen.check")
+            }
+
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    cell {
+                        if services.login == .approvalRequired {
+                            Button("Approve in Login Items…") { services.setLogin(true) }
+                                .accessibilityIdentifier("zen.approveLogin")
+                        } else {
+                            setting("Launch at login", "person.crop.circle", Binding(
+                                get: { services.login == .on }, set: services.setLogin))
+                                .accessibilityIdentifier("zen.login")
+                        }
+                    }
+                    Divider().frame(height: 23)
+                    cell {
+                        setting("Show Zen Suite icon", "menubar.rectangle", Binding(
+                            get: { !suite.hideSuite }, set: { suite.hideSuite = !$0; suite.refreshIcons?() }))
+                            .accessibilityIdentifier("suite.menuIcon")
+                    }
+                }
+                Divider().padding(.horizontal, 13)
+                HStack(spacing: 0) {
+                    cell {
+                        Label(ZenPermissions.accessibilityName(), systemImage: "accessibility")
+                            .font(.body).fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 4)
+                        Button(services.trusted ? "Settings…" : "Enable…") {
+                            if !services.isPreview { ZenAccessibility.openSettings() }
+                        }.fixedSize().accessibilityIdentifier("zen.accessibility")
+                    }
+                    Divider().frame(height: 23)
+                    cell {
+                        setting("Auto-update Zen Suite", "arrow.triangle.2.circlepath", Binding(
+                            get: { services.updates == .automatic }, set: services.setAutomaticUpdates))
+                            .disabled(services.updates == .unavailable)
+                            .accessibilityIdentifier("zen.updates")
+                            .help("Check daily and install updates when Zen Suite quits.")
+                    }
+                }
+            }
+            .overviewPanel()
+            .controlSize(.small)
+            if let error = services.loginError {
+                Text(error).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+            }
+            if !services.trusted {
+                ZenHint("Allow window switching, menu bar control and direct paste. Clipboard recording is separate.")
+            }
+            if suite.hideSuite {
+                ZenHint("Open Zen Suite from Finder or Spotlight to return to Settings.")
+            }
+            if services.updates == .unavailable {
+                ZenHint("Zen Suite updates are unavailable in this build.")
+            }
+        }
+        .onAppear { services.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in services.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in services.refresh() }
+    }
+
+    private func cell<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        HStack(spacing: 6) { content() }
+            .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+            .padding(.horizontal, 13)
+    }
+
+    private func setting(_ title: String, _ symbol: String, _ binding: Binding<Bool>) -> some View {
+        Toggle(isOn: binding) {
+            Label(title, systemImage: symbol).frame(maxWidth: .infinity, alignment: .leading)
+        }.toggleStyle(.switch)
+    }
+}
+
+private struct OverviewPanel: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        content
+            .background(Color.white.opacity(scheme == .dark ? 0.06 : 0.78), in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.separator.opacity(0.6)))
+    }
+}
+
+private extension View {
+    func overviewPanel() -> some View { modifier(OverviewPanel()) }
+}
+
+@MainActor
 private struct MenuPreview: View {
     @ObservedObject var suite: Suite
+    let showSystem: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
@@ -139,7 +251,7 @@ private struct MenuPreview: View {
                     .scrollIndicators(.hidden)
             }
             if !suite.hideSuite {
-                Button { suite.destination = .system } label: {
+                Button(action: showSystem) {
                     icon("SuiteTemplate", fallback: "square.grid.2x2.fill")
                         .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 5))
                 }.help("Zen Suite settings").accessibilityLabel("Zen Suite settings")

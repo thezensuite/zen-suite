@@ -98,19 +98,6 @@ struct UpdateFooter: View {
         let ready = suite.myApps.filter(suite.ready.contains)
         VStack(spacing: 9) {
             Divider()
-            HStack(spacing: 6) {
-                if let icon = NSImage(named: "SuiteTemplate") {
-                    Image(nsImage: icon).renderingMode(.template).resizable()
-                        .frame(width: 18, height: 18).accessibilityHidden(true)
-                }
-                Text("Zen Suite").font(.callout.weight(.semibold))
-                Spacer(minLength: 0)
-                Text(suite.host.services.version).font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 5)
-            .accessibilityElement(children: .combine)
-
             if let app = suite.downloading {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small)

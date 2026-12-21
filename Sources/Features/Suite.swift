@@ -3,7 +3,7 @@ import ZenModule
 import ZenSystem
 
 enum Destination: Equatable {
-    case suite, system, app(Utility)
+    case suite, app(Utility)
 }
 
 @MainActor

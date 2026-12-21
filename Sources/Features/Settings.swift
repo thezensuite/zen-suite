@@ -1,6 +1,5 @@
 import SwiftUI
 import ZenUI
-import ZenSystem
 
 @MainActor
 struct SuiteSettings: View {
@@ -9,14 +8,24 @@ struct SuiteSettings: View {
     var body: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
-                let home = suite.destination == .suite || suite.destination == .system
+                let home = suite.destination == .suite
                 Button { suite.destination = .suite } label: {
-                    Label("Zen Suite", systemImage: "square.grid.2x2.fill")
-                        .font(.headline).padding(.horizontal, 12)
-                        .frame(maxWidth: .infinity, minHeight: 37, alignment: .leading)
-                        .foregroundStyle(home ? Color.white : .primary)
-                        .background(home ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 8))
-                        .contentShape(Rectangle())
+                    HStack(spacing: 8) {
+                        if let icon = NSImage(named: "SuiteTemplate") {
+                            Image(nsImage: icon).renderingMode(.template).resizable()
+                                .frame(width: 22, height: 22).accessibilityHidden(true)
+                        }
+                        Text("Zen Suite").font(.headline)
+                        Spacer(minLength: 2)
+                        Text(suite.host.services.version).font(.caption.monospacedDigit())
+                            .foregroundStyle(home ? Color.white.opacity(0.9) : .secondary)
+                    }
+                    .lineLimit(1).minimumScaleFactor(0.85)
+                    .padding(.horizontal, 10)
+                    .frame(maxWidth: .infinity, minHeight: 39, alignment: .leading)
+                    .foregroundStyle(home ? Color.white : .primary)
+                    .background(home ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 8))
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).accessibilityAddTraits(home ? .isSelected : [])
                 Text("App Settings").font(.caption.bold()).foregroundStyle(.secondary)
@@ -26,17 +35,20 @@ struct SuiteSettings: View {
                         ForEach(suite.available) { app in navigation(app) }
                     }
                 }.scrollBounceBehavior(.basedOnSize)
-                UpdateFooter(suite: suite)
+                if !suite.candidates.isEmpty || !suite.ready.isEmpty || suite.downloading != nil {
+                    UpdateFooter(suite: suite)
+                }
             }
             .padding(12).frame(width: 200).background(.quaternary.opacity(0.55))
             Divider()
             VStack(spacing: 0) {
-                header
-                Divider()
                 switch suite.destination {
-                case .suite: AppOverview(suite: suite)
-                case .system: SystemPage(suite: suite, services: suite.host.services)
-                case .app(let app): AppSettings(suite: suite, app: app).id(app.id)
+                case .suite:
+                    AppOverview(suite: suite)
+                case .app(let app):
+                    appHeader(app)
+                    Divider()
+                    AppSettings(suite: suite, app: app).id(app.id)
                 }
             }
             .frame(width: 580)
@@ -51,29 +63,15 @@ struct SuiteSettings: View {
         }
     }
 
-    private var header: some View {
+    private func appHeader(_ app: Utility) -> some View {
         HStack(spacing: 10) {
-            if suite.destination != .suite {
-                Button { suite.destination = .suite } label: {
-                    Image(systemName: "chevron.left").frame(width: 24, height: 28).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityLabel("Back to My Apps")
-            }
-            switch suite.destination {
-            case .suite:
-                Text("My Apps").font(.title2.bold())
-                Spacer()
-                Button { suite.destination = .system } label: {
-                    Label("System", systemImage: "slider.horizontal.3")
-                }
-            case .system:
-                Text("System").font(.title2.bold())
-                Spacer()
-            case .app(let app):
-                UtilityIcon(utility: app).frame(width: 42, height: 42)
-                Text(app.displayName).font(.title2.bold())
-                Spacer()
-                UtilitySwitch(suite: suite, utility: app)
-            }
+            Button { suite.destination = .suite } label: {
+                Image(systemName: "chevron.left").frame(width: 24, height: 28).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityLabel("Back to Zen Suite")
+            UtilityIcon(utility: app).frame(width: 42, height: 42)
+            Text(app.displayName).font(.title2.bold())
+            Spacer()
+            UtilitySwitch(suite: suite, utility: app)
         }.padding(.horizontal, 22).frame(height: 64)
     }
 
@@ -105,36 +103,6 @@ struct SuiteSettings: View {
         }
         .buttonStyle(.plain).foregroundStyle(selected ? Color.white : .primary)
         .background(selected ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 8))
-    }
-}
-
-@MainActor
-private struct SystemPage: View {
-    @ObservedObject var suite: Suite
-    @ObservedObject var services: ZenServices
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 6) {
-                Toggle("Show Zen Suite in the menu bar", isOn: Binding(
-                    get: { !suite.hideSuite }, set: { suite.hideSuite = !$0; suite.refreshIcons?() }))
-                ZenHint("Open Zen Suite from Finder or Spotlight to return to Settings.")
-            }.padding(.horizontal, 22).padding(.top, 18)
-            ZenSystemSettings(services: services, accessibilityHint:
-                "Allow Zen Suite to switch windows, manage menu items and paste directly. Clipboard recording is a separate choice.")
-                .formStyle(.grouped).scrollContentBackground(.hidden)
-            Divider()
-            HStack {
-                Text("Zen Suite").foregroundStyle(.secondary)
-                Spacer()
-                Button { NSApp.terminate(nil) } label: { Label("Quit", systemImage: "power") }
-                    .buttonStyle(.plain).keyboardShortcut("q").accessibilityIdentifier("zen.quit")
-            }.padding(.horizontal, 22).frame(height: ZenMetrics.footerHeight)
-        }
-        .toggleStyle(.switch)
-        .onAppear { services.refresh() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in services.refresh() }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in services.refresh() }
     }
 }
 

@@ -12,6 +12,7 @@ let package = Package(
         .target(name: "ZenSuiteModule", dependencies: [
             .product(name: "ZenModule", package: "zen-kit"),
             .product(name: "ZenUI", package: "zen-kit"),
+            .product(name: "ZenCompatibility", package: "zen-kit"),
             .product(name: "ZenSystem", package: "zen-kit")
         ], path: "Sources", exclude: ["Launcher"]),
         .executableTarget(name: "ZenSuite", dependencies: ["ZenSuiteModule"], path: "Sources/Launcher",
