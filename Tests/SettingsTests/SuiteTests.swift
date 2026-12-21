@@ -543,12 +543,13 @@ final class SuiteTests: XCTestCase {
                 // Compare the sidebar against the idle render on this OS and appearance.
                 let image = try XCTUnwrap(NSBitmapImageRep(data: data)?.cgImage)
                 let scale = CGFloat(image.height) / 628
-                func sidebar(_ y: CGFloat, _ height: CGFloat) throws -> Data {
-                    let rect = CGRect(x: 0, y: y * scale, width: 200 * scale, height: height * scale)
+                func sidebar(_ y: CGFloat, _ height: CGFloat, width: CGFloat = 200) throws -> Data {
+                    let rect = CGRect(x: 0, y: y * scale, width: width * scale, height: height * scale)
                     let crop = try XCTUnwrap(image.cropping(to: rect))
                     return try XCTUnwrap(NSBitmapImageRep(cgImage: crop).representation(using: .png, properties: [:]))
                 }
-                let list = try sidebar(0, 98)
+                // Status controls can change, but names and locations must stay fixed.
+                let list = try sidebar(0, 460, width: 152)
                 let controls = try sidebar(584, 30)
                 if state == "idle" {
                     navigation[dark] = list
@@ -576,22 +577,8 @@ final class SuiteTests: XCTestCase {
         defer { for image in registered { image.setName(nil) } }
         let record = ProcessInfo.processInfo.environment["ZEN_RECORD_SNAPSHOTS"] == "1"
 
-        // Always export both appearances of each screen, even if another baseline changed.
         @MainActor func verify<V: View>(_ view: V, _ name: String) throws {
-            if !record, let output = ProcessInfo.processInfo.environment["ZEN_SNAPSHOT_OUTPUT"], !output.isEmpty {
-                let folder = URL(fileURLWithPath: output)
-                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                let major = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
-                let references = ZenSnapshot.referenceDirectory(dir, major: major)
-                for dark in [false, true] {
-                    let file = name + (dark ? "-dark.png" : "-light.png")
-                    let image = try ZenSnapshot.render(view, dark: dark)
-                    try image.write(to: folder.appendingPathComponent(file))
-                    XCTAssertNoThrow(try ZenSnapshot.compare(image, to: Data(contentsOf: references.appendingPathComponent(file))), file)
-                }
-            } else {
-                try ZenSnapshot.verify(view, name: name, directory: dir, record: record)
-            }
+            try ZenSnapshot.verify(view, name: name, directory: dir, record: record)
         }
         suite.enable(.switcher)
         suite.setMenuIcon(true, for: .switcher)

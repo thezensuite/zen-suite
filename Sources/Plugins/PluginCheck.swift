@@ -28,7 +28,7 @@ extension SuiteApp {
             targets = remote.plugins.map(\.app)
         } else if location != nil {
             let catalog = try await source.catalog()
-            // Extra SDK smoke targets do not become offline defaults in Discover.
+            // Extra SDK smoke targets do not become offline defaults in My Apps.
             let supported = Utility.allCases + [
                 Utility(rawValue: "LayoutZen", repo: "layout-zen", summary: "Arrange windows.",
                         action: "Show layouts", symbol: "rectangle.split.2x1", minimumOS: 14)

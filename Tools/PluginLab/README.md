@@ -1,7 +1,7 @@
 # SwitchZen plugin lab
 
 This opt-in macOS experiment builds a separate, headless host and two dynamically loaded SwitchZen libraries.
-The regular Zen Suite app still uses bundled modules. Neither its Discover screen nor any standalone build runs this lab.
+The regular Zen Suite host and standalone apps do not run this lab.
 
 ## Reproduce locally
 

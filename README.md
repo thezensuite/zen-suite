@@ -11,12 +11,13 @@ The app loads each utility in the same process using [ZenKit](https://github.com
 
 ## Getting started
 
-1. Open Zen Suite. **Discover** lists the available apps. Nothing starts until you choose **Add**.
-2. Quit the corresponding standalone app, then click **Add** to download, verify and start it. If it was already running, quit the standalone and click **Retry**.
-3. Click the Zen Suite icon to use your apps. Turn a switch off to stop an app and keep it in **My Apps**. Choose **Add Apps…** to return to Discover.
-4. Open **Zen Suite → My Apps** and choose **… → Remove from My Apps** to stop an app and remove its downloaded module. Its preferences and data stay on this Mac. Add it again to resume with those settings.
+1. Open **Zen Suite → My Apps** to browse every available app. A cloud marks apps that will download on first use.
+2. Quit the corresponding standalone app, then turn on the switch to download, verify and start the plugin. Turning it off stops the plugin and keeps its preferences and data.
+3. Click **Menu Bar** on an enabled app to show its shortcut. The preview reflects your selections. Click an app icon in the preview to hide it again. macOS controls the actual icon order and positioning.
+4. Use the gear or the sidebar to open an app’s settings. **Remove App…** deletes its downloaded module and shortcut. Its settings and data stay on this Mac.
+5. Click the Zen Suite menu bar icon for your installed apps. Choose **Manage Apps…** to see the full catalog.
 
-Discover loads apps from the [Plugin Registry](https://thezensuite.com/api/plugins). Downloads come directly from each app’s GitHub release. BarZen manages menu bar items on macOS 15 or 26. On other versions, Discover shows the requirement in place of Add. If you already have BarZen, you can still open its settings, update it or remove it.
+My Apps loads the [Plugin Registry](https://thezensuite.com/api/plugins) and downloads plugins directly from their GitHub releases. BarZen supports macOS 15 or 26. On other versions its switch shows a requirement before installation. Existing installs remain manageable.
 
 Earlier previews keep previously enabled apps, apps you switched off and apps with a saved menu shortcut. Their on/off states are preserved.
 
@@ -24,8 +25,8 @@ If you used AltTabZen or CmdVZen inside Zen Suite, look for SwitchZen or Clipboa
 
 Select an added app in the sidebar to configure it. Right-click the Zen Suite icon for quick actions, Settings and Quit.
 
-Under **Menu Bar**, choose which enabled apps get extra icons or hide the Zen Suite icon.
-BarZen opens from the Zen Suite panel even with its extra icon off. Turn on **BarZen** under **Extra icons for enabled apps** for direct access. Older BarZen plugins keep their recovery button until updated and restarted.
+Open **System** to show or hide the Zen Suite icon.
+BarZen opens from the Zen Suite panel even with its extra icon off. Select **Menu Bar** next to BarZen for direct access. Older BarZen plugins keep their recovery button until updated and restarted.
 Reopen Zen Suite from Finder or Spotlight to return to Settings when the Zen Suite icon is hidden.
 
 The suite remembers enabled utilities across launches. Disable a utility before switching back to its standalone app.
@@ -35,7 +36,7 @@ Older standalone builds may lack the shared lock. Avoid launching them while the
 
 Zen Suite checks for updates to installed apps at launch, every six hours, when you open Settings and when your Mac wakes. Automatic checks within five minutes of the last check are skipped. **Check for Updates** in My Apps checks immediately.
 
-- With **Automatically update apps** on, Zen Suite downloads and verifies updates in the background. With it off, use the update button below the Zen Suite version in the sidebar to download all available app updates.
+- With **Auto-update apps** on, Zen Suite downloads and verifies updates in the background. With it off, click the arrow beside one app in the sidebar, choose **Update** in that app’s settings, or use the button below the Zen Suite version for all available updates.
 - Choose **Restart & Update** to reopen Zen Suite and apply downloaded updates, or wait until the next launch. Apps that haven’t run in this session pick up their updates the next time you enable them.
 - The Zen Suite host itself uses Sparkle. Its update controls are in **System**.
 
