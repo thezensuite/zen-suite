@@ -13,5 +13,10 @@
     "repo": "clipboard-zen",
     "module": "ClipboardModule",
     "core": "History"
+  },
+  "LayoutZen": {
+    "repo": "layout-zen",
+    "module": "LayoutZenModule",
+    "core": "LayoutZenCore"
   }
 }
