@@ -599,20 +599,7 @@ final class SuiteTests: XCTestCase {
         let record = ProcessInfo.processInfo.environment["ZEN_RECORD_SNAPSHOTS"] == "1"
 
         @MainActor func verify<V: View>(_ view: V, _ name: String) throws {
-            if !record, let output = ProcessInfo.processInfo.environment["ZEN_SNAPSHOT_OUTPUT"], !output.isEmpty {
-                let folder = URL(fileURLWithPath: output)
-                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                let major = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
-                let references = ZenSnapshot.referenceDirectory(dir, major: major)
-                for dark in [false, true] {
-                    let file = name + (dark ? "-dark.png" : "-light.png")
-                    let image = try ZenSnapshot.render(view, dark: dark)
-                    try image.write(to: folder.appendingPathComponent(file))
-                    XCTAssertNoThrow(try ZenSnapshot.compare(image, to: Data(contentsOf: references.appendingPathComponent(file))), file)
-                }
-            } else {
-                try ZenSnapshot.verify(view, name: name, directory: dir, record: record)
-            }
+            try ZenSnapshot.verify(view, name: name, directory: dir, record: record)
         }
         suite.enable(.switcher)
         suite.setMenuIcon(true, for: .switcher)
