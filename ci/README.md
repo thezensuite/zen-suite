@@ -16,7 +16,7 @@ flowchart TB
       P --> R["Standalone release vX.Y.Z"]
       P -. successful workflow_run .-> B["Build plugin from vX.Y.Z"]
       B --> S["Sign, notarize, verify load"]
-      S --> F["Attach v1 arm64 dylib to vX.Y.Z"]
+      S --> F["Attach universal API 1 dylib to vX.Y.Z"]
     end
     subgraph H["zen-suite — independent host release"]
       direction LR
@@ -117,3 +117,8 @@ Use the explicit `[sdk only] ` commit title prefix only for SDK maintenance
 changes on the allowlist in ci/release.py. Main checks still run. The automatic
 host rehearsal skips maintenance and infrastructure-only changes. Manual host dispatch and
 ordinary product releases retain their usual behavior.
+
+The universal host and all four runtime libraries contain arm64 and x86_64.
+Keep the API 1 `-arm64.dylib` URL for existing clients. Both architectures
+share the same signed file and digest. Intel clients require the explicit
+`architectures` list and skip legacy single-architecture releases.

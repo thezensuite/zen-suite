@@ -159,7 +159,7 @@ def prepare(plan):
 
 
 def filename(plan):
-    return "ZenSuite-" + plan["version"] + "-arm64.dmg"
+    return "ZenSuite-" + plan["version"] + ".dmg"
 
 
 def verify_uploads(tag, files):
@@ -219,7 +219,7 @@ def publish(plan):
     if plan["host"]:
         current()
         tag = "v" + plan["version"]
-        notes = ("For Apple Silicon on macOS 14 or later. BarZen requires macOS 15 or 26. "
+        notes = ("For Apple silicon and Intel on macOS 14 or later. BarZen requires macOS 15 or 26. "
                  "Open Zen Suite and turn on only the utilities you need.\n\n"
                  f"[Source archive](https://github.com/{REPO}/archive/refs/tags/{tag}.zip) · "
                  f"[Build instructions](https://github.com/{REPO}/tree/{tag}#build-a-local-preview)")

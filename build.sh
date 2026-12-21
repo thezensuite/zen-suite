@@ -31,7 +31,7 @@ python3 -B Tools/Plugins/build.py "$stage"
 codesign --verify --deep --strict "$app"
 ln -s /Applications "$stage/image/Applications"
 version=$(plutil -extract CFBundleShortVersionString raw Info.plist)
-name="ZenSuite-$version-$(uname -m).dmg"
+name="ZenSuite-$version.dmg"
 hdiutil create -quiet -volname "Zen Suite" -srcfolder "$stage/image" -format UDZO "$stage/$name"
 hdiutil verify -quiet "$stage/$name"
 mv "$stage/$name" dist/

@@ -96,7 +96,7 @@ class ReleaseTests(unittest.TestCase):
     def test_initial(self):
         result = self.run_plan()
         self.assertTrue(result["host"])
-        self.assertEqual(r.filename(result), "ZenSuite-0.1.0-arm64.dmg")
+        self.assertEqual(r.filename(result), "ZenSuite-0.1.0.dmg")
 
     def test_same_host_is_a_noop(self):
         result = self.run_plan(dict(tag_name="v0.1.0", target_commitish="c"*40))

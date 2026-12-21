@@ -39,6 +39,17 @@ struct Utility: Hashable, Identifiable {
 struct PluginRegistry: Codable {
     struct Entry: Codable {
         let id, name, summary, action, symbol, version, sha256, architecture, downloadURL, icon: String
+        // API 1 keeps the arm64 asset URL for installed hosts.
+        let architectures: [String]?
+        var supportsHost: Bool {
+            guard architecture == "arm64" else { return false }
+            if let architectures { return Set(architectures) == ["arm64", "x86_64"] }
+            #if arch(arm64)
+            return true
+            #else
+            return false
+            #endif
+        }
         let minimumOS, api: Int
         let permissions: [String]
 
@@ -79,7 +90,7 @@ struct PluginRegistry: Codable {
         guard doc.schema == 1, doc.plugins.count <= 128 else { throw PluginError.incompatible }
         var names = Set<String>(), repos = Set<String>()
         let compatible = doc.plugins.filter {
-            $0.api == 1 && $0.architecture == "arm64" && Set($0.permissions).isSubset(of: ["accessibility", "clipboard"])
+            $0.api == 1 && $0.supportsHost && Set($0.permissions).isSubset(of: ["accessibility", "clipboard"])
         }
         for entry in compatible {
             try entry.validate()

@@ -47,7 +47,8 @@ if [[ ${1:-host} == plugin ]]; then
     cp "$RUNNER_TEMP/candidate.dylib" "$binary"
     identifier="com.thezensuite.ZenSuite.plugin.$ZEN_PRODUCT.api1.v$ZEN_VERSION"
     codesign --force --options runtime --timestamp --sign "$identity" --identifier "$identifier" "$binary"
-    codesign --verify --strict "$binary"
+    lipo "$binary" -verify_arch arm64 x86_64
+    codesign --verify --all-architectures --strict "$binary"
     ditto -c -k --keepParent "$binary" "$RUNNER_TEMP/plugin.zip"
     receipt="$RUNNER_TEMP/plugin.plist"
     xcrun notarytool submit "$RUNNER_TEMP/plugin.zip" --key "$ASC_KEY_FILE" --key-id "$ASC_KEY_ID" \
@@ -60,6 +61,7 @@ out="$RUNNER_TEMP/final"
 mkdir "$out"
 app="$RUNNER_TEMP/image/Zen Suite.app"
 dmg=$(python3 -B ci/release.py filename)
+bash Tools/check-slices.sh "$app"
 ci/notarize.sh sign-app "$app"
 ln -s /Applications "$RUNNER_TEMP/image/Applications"
 hdiutil create -quiet -format UDZO -fs HFS+ -volname "Zen Suite" -srcfolder "$RUNNER_TEMP/image" "$out/$dmg"

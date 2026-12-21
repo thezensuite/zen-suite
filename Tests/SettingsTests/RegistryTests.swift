@@ -6,7 +6,7 @@ import ZenSystem
 final class RegistryTests: XCTestCase {
     private func item(_ name: String = "SampleZen", _ repo: String = "sample-zen", version: String = "1.0.0") -> [String: Any] {
         ["id":repo, "name":name, "summary":"Sample feature", "action":"Show", "symbol":"moon",
-         "version":version, "sha256":String(repeating:"a",count:64), "architecture":"arm64",
+         "version":version, "sha256":String(repeating:"a",count:64), "architecture":"arm64", "architectures":["arm64","x86_64"],
          "downloadURL":"https://github.com/thezensuite/\(repo)/releases/download/v\(version)/\(name)-\(version)-plugin-v1-arm64.dylib",
          "icon":"https://thezensuite.com/assets/\(repo)-icon.png", "minimumOS":name == "BarZen" ? 15 : 14,
          "api":1, "permissions":["accessibility"]]
@@ -14,6 +14,18 @@ final class RegistryTests: XCTestCase {
 
     private func registry(_ list: [[String:Any]]) throws -> PluginRegistry {
         try PluginRegistry.parse(JSONSerialization.data(withJSONObject:["schema":1,"plugins":list]))
+    }
+
+    func testLegacyCatalogIsUsableOnlyOnAppleSilicon() throws {
+        var legacy = item()
+        legacy["architectures"] = nil
+        #if arch(arm64)
+        XCTAssertEqual(try registry([legacy]).plugins.count, 1)
+        #else
+        XCTAssertThrowsError(try registry([legacy]))
+        #endif
+        legacy["architectures"] = ["i386"]
+        XCTAssertThrowsError(try registry([legacy]))
     }
 
     func testSwitchZenUsesOneSignedIdentity() throws {
