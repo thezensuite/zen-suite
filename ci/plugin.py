@@ -45,11 +45,19 @@ def candidate():
 def plan():
     if os.environ.get("GITHUB_EVENT_NAME") == "workflow_run":
         event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["workflow_run"]
-        require(event["head_repository"]["full_name"] == REPO and event["path"] == ".github/workflows/build.yml"
-                and event["head_branch"] == "main" and event["event"] == "workflow_dispatch", "Unexpected run")
-        jobs = api(f"actions/runs/{event['id']}/jobs?per_page=100")["jobs"]
-        if not any(j["name"] == "deliver / publish" and j["conclusion"] == "success" for j in jobs):
-            return
+        require(event["head_repository"]["full_name"] == REPO and event["conclusion"] == "success",
+                "Unexpected source")
+        if PRODUCT == "LayoutZen":
+            # LayoutZen publishes directly to GitHub Releases. The unprivileged
+            # release listener can trigger a check but cannot select build inputs.
+            require(event["path"] == ".github/workflows/published.yml" and event["event"] == "release",
+                    "Unexpected release listener")
+        else:
+            require(event["path"] == ".github/workflows/build.yml" and event["head_branch"] == "main"
+                    and event["event"] == "workflow_dispatch", "Unexpected run")
+            jobs = api(f"actions/runs/{event['id']}/jobs?per_page=100")["jobs"]
+            if not any(j["name"] == "deliver / publish" and j["conclusion"] == "success" for j in jobs):
+                return
     item, assets = candidate()
     if os.environ.get("GITHUB_EVENT_NAME") == "workflow_run" and event["head_sha"] != item["sha"]:
         return

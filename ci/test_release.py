@@ -19,6 +19,17 @@ class ReleaseTests(unittest.TestCase):
             r.plan()
             return json.loads(plan.read_text())
 
+    def test_sdk_only_requires_explicit_scope(self):
+        files = [{"filename": "Tools/Plugins/plugins.json"}]
+        data = {"commit": {"message": "[sdk only] Add a plugin"}, "files": files}
+        self.assertTrue(r.sdk_only(data))
+        with patch.dict(data["commit"], message="Update app"):
+            self.assertFalse(r.sdk_only(data))
+        with patch.dict(files[0], previous_filename="Info.plist"):
+            self.assertFalse(r.sdk_only(data))
+        files.append({"filename": "Sources/Launcher/main.swift"})
+        self.assertFalse(r.sdk_only(data))
+
     def test_initial(self):
         result = self.run_plan()
         self.assertTrue(result["host"])
