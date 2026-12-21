@@ -7,64 +7,58 @@ import ZenCompatibility
 struct AppOverview: View {
     @ObservedObject var suite: Suite
 
+    @ObservedObject var services: ZenServices
+
+    private enum Width {
+        static let icon: CGFloat = 72
+        static let settings: CGFloat = 70
+        static let enabled: CGFloat = 58
+    }
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    if !suite.renamed.isEmpty { nameChanges }
-                    HStack {
-                        Text("Menu Bar").font(.headline)
-                        Spacer()
-                        Text("Live preview").font(.caption).foregroundStyle(.secondary)
-                    }
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Menu Bar").font(.headline).padding(.bottom, 10)
                     MenuPreview(suite: suite) {
-                        withAnimation { proxy.scrollTo("system", anchor: .bottom) }
-                    }.padding(.bottom, 10)
-                    HStack {
+                        withAnimation { proxy.scrollTo("general", anchor: .bottom) }
+                    }
+                    if !services.trusted {
+                        AccessNotice(services: services).padding(.top, 14)
+                    }
+                    if !suite.renamed.isEmpty { nameChanges.padding(.top, 14) }
+                    HStack(spacing: 0) {
                         Text("Apps").font(.headline)
                         Spacer()
-                        Text("\(suite.active.count) enabled").font(.caption).foregroundStyle(.secondary)
-                    }
+                        Group {
+                            Text("Show Icon").frame(width: Width.icon)
+                            Text("Settings").frame(width: Width.settings)
+                            Text("Enabled").frame(width: Width.enabled)
+                        }.font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    }.padding(.trailing, 14).padding(.top, services.trusted ? 21 : 14).padding(.bottom, 10)
                     VStack(spacing: 0) {
                         ForEach(suite.available) { app in
-                            if app != suite.available.first { Divider().padding(.horizontal, 13) }
+                            if app != suite.available.first { Divider().padding(.horizontal, 14) }
                             appRow(app)
                         }
                     }
                     .overviewPanel()
-                    ZenHint("Turn on an app to download it. Turning it off keeps your settings and data.")
-                    if let message = suite.updateMessage { ZenHint(message) }
-                    SystemSection(suite: suite, services: suite.host.services)
-                        .padding(.top, 4).id("system")
+                    if suite.lastCheckedApp == nil, let message = suite.updateMessage {
+                        ZenHint(message).padding(.top, 6)
+                    }
+                    GeneralSection(suite: suite, services: services)
+                        .padding(.top, services.trusted ? 20 : 14).id("general")
                 }
-                .padding(.vertical, 16).padding(.horizontal, 22)
+                .padding(.vertical, 19).padding(.horizontal, 22)
             }
             .scrollBounceBehavior(.basedOnSize)
         }
-        Divider()
-        HStack {
-            Toggle("Auto-update apps", isOn: $suite.automatic)
-                .toggleStyle(.switch).controlSize(.small)
-                .onChange(of: suite.automatic) { _, enabled in
-                    if enabled { Task { await suite.checkUpdates(manual: true) } }
-                }
-            Spacer()
-            if suite.checking { ProgressView().controlSize(.small) }
-            Button { Task { await suite.checkUpdates(manual: true) } } label: {
-                Label("Check for App Updates", systemImage: "arrow.triangle.2.circlepath")
-            }.buttonStyle(.plain).disabled(suite.checking || !suite.busy.isEmpty)
-            Divider().frame(height: 16).padding(.horizontal, 6)
-            Button { NSApp.terminate(nil) } label: { Label("Quit", systemImage: "power") }
-                .buttonStyle(.plain).keyboardShortcut("q").accessibilityIdentifier("zen.quit")
-        }
-        .padding(.horizontal, 22).frame(height: ZenMetrics.footerHeight)
     }
 
     private func appRow(_ app: Utility) -> some View {
-        let pinned = suite.menuIconEnabled(app)
         let installed = suite.added.contains(app)
         return VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 12) {
+            HStack(spacing: 0) {
                 Button { suite.destination = .app(app) } label: {
                     HStack(spacing: 10) {
                         UtilityIcon(utility: app).frame(width: 45, height: 45)
@@ -76,37 +70,26 @@ struct AppOverview: View {
                                         .accessibilityLabel("Download on first use")
                                 }
                             }
-                            Text(installed ? app.summary : suite.requirement(for: app) ?? app.summary)
-                                .font(.caption).foregroundStyle(.secondary)
+                            Text(suite.appDescription(app))
+                                .font(.callout).foregroundStyle(.secondary)
                                 .lineLimit(2).multilineTextAlignment(.leading)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }.buttonStyle(.plain).help(app.summary)
-                Button { suite.setMenuIcon(!pinned, for: app) } label: {
-                    Label("Menu Bar", systemImage: pinned ? "checkmark" : "menubar.rectangle")
-                        .font(.callout.weight(.medium)).frame(width: 98, height: 27)
-                        .foregroundStyle(pinned ? Color.accentColor : .secondary)
-                        .background(pinned ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.06),
-                                    in: RoundedRectangle(cornerRadius: 7))
-                }
-                .buttonStyle(.plain).disabled(!suite.canChangeIcon(app))
-                .accessibilityIdentifier("menuIcon." + app.rawValue)
-                .accessibilityLabel("Show \(app.displayName) in menu bar")
-                .accessibilityValue(pinned ? "On" : "Off")
-                .help(pinned ? "Hide menu bar icon" : "Show menu bar icon")
+                MenuIconToggle(suite: suite, app: app).frame(width: Width.icon)
                 Button { suite.destination = .app(app) } label: {
                     Image(systemName: "gearshape").font(.system(size: 16)).foregroundStyle(.secondary)
                         .frame(width: 26, height: 28).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).accessibilityLabel(app.displayName + " settings")
-                .accessibilityIdentifier("settings." + app.rawValue)
+                .accessibilityIdentifier("settings." + app.rawValue).frame(width: Width.settings)
                 if suite.busy.contains(app) {
-                    ProgressView().controlSize(.small).frame(width: 38).accessibilityLabel("Downloading")
+                    ProgressView().controlSize(.small).frame(width: Width.enabled).accessibilityLabel("Downloading")
                 } else {
-                    UtilitySwitch(suite: suite, utility: app).frame(width: 38)
+                    UtilitySwitch(suite: suite, utility: app).controlSize(.small).frame(width: Width.enabled)
                 }
-            }.frame(minHeight: 64)
+            }.frame(minHeight: services.trusted ? 61 : 52)
             if let error = suite.errors[app] {
                 Label(error, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true).padding(.bottom, 8)
@@ -115,7 +98,7 @@ struct AppOverview: View {
             } else if installed, let requirement = suite.requirement(for: app) {
                 ZenHint(requirement).padding(.bottom, 8)
             }
-        }.padding(.horizontal, 13)
+        }.padding(.horizontal, 14)
     }
 
     private var nameChanges: some View {
@@ -133,90 +116,111 @@ struct AppOverview: View {
 }
 
 @MainActor
-private struct SystemSection: View {
+struct MenuIconToggle: View {
+    @ObservedObject var suite: Suite
+    let app: Utility
+
+    var body: some View {
+        Toggle("Show \(app.displayName) in menu bar", isOn: Binding(
+            get: { suite.menuIconEnabled(app) }, set: { suite.setMenuIcon($0, for: app) }))
+            .labelsHidden().toggleStyle(.checkbox).disabled(!suite.canChangeIcon(app))
+            .accessibilityIdentifier("menuIcon." + app.rawValue)
+            .help(suite.menuIconEnabled(app) ? "Hide menu bar icon" : "Show menu bar icon")
+    }
+}
+
+@MainActor
+private struct AccessNotice: View {
+    @ObservedObject var services: ZenServices
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "exclamationmark.triangle.fill").font(.title2).foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Allow \(ZenPermissions.accessibilityName()) for Zen Suite").font(.headline)
+                Text("Allow Zen Suite to control windows, hide menu bar icons and paste directly.")
+                    .font(.callout).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            Button("Open System Settings…") {
+                if !services.isPreview { ZenAccessibility.openSettings() }
+            }.buttonStyle(.borderedProminent).fixedSize().accessibilityIdentifier("zen.accessibility")
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .background(.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.orange.opacity(0.48)))
+    }
+}
+
+@MainActor
+private struct GeneralSection: View {
     @ObservedObject var suite: Suite
     @ObservedObject var services: ZenServices
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("System").font(.headline)
-                Spacer()
-                Button("Check for Zen Suite Updates", action: services.checkNow)
-                    .buttonStyle(.link).font(.callout)
-                    .disabled(services.updates == .unavailable)
-                    .accessibilityIdentifier("zen.check")
-            }
-
+            Text("General").font(.headline)
             VStack(spacing: 0) {
-                HStack(spacing: 0) {
-                    cell {
-                        if services.login == .approvalRequired {
-                            Button("Approve in Login Items…") { services.setLogin(true) }
-                                .accessibilityIdentifier("zen.approveLogin")
-                        } else {
-                            setting("Launch at login", "person.crop.circle", Binding(
-                                get: { services.login == .on }, set: services.setLogin))
-                                .accessibilityIdentifier("zen.login")
-                        }
-                    }
-                    Divider().frame(height: 23)
-                    cell {
-                        setting("Show Zen Suite icon", "menubar.rectangle", Binding(
-                            get: { !suite.hideSuite }, set: { suite.hideSuite = !$0; suite.refreshIcons?() }))
-                            .accessibilityIdentifier("suite.menuIcon")
+                row("Launch at login", symbol: "person.crop.circle") {
+                    if services.login == .approvalRequired {
+                        Button("Approve in Login Items…") { services.setLogin(true) }
+                            .accessibilityIdentifier("zen.approveLogin")
+                    } else {
+                        Toggle("Launch at login", isOn: Binding(
+                            get: { services.login == .on }, set: services.setLogin))
+                            .accessibilityIdentifier("zen.login")
                     }
                 }
-                Divider().padding(.horizontal, 13)
-                HStack(spacing: 0) {
-                    cell {
-                        Label(ZenPermissions.accessibilityName(), systemImage: "accessibility")
-                            .font(.body).fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 4)
-                        Button(services.trusted ? "Settings…" : "Enable…") {
+                Divider()
+                row("Show Zen Suite in the menu bar", symbol: "menubar.rectangle") {
+                    Toggle("Show Zen Suite in the menu bar", isOn: Binding(
+                        get: { !suite.hideSuite }, set: { suite.hideSuite = !$0; suite.refreshIcons?() }))
+                        .accessibilityIdentifier("suite.menuIcon")
+                }
+                if services.trusted {
+                    Divider()
+                    row(ZenPermissions.accessibilityName(), symbol: "accessibility") {
+                        Button {
                             if !services.isPreview { ZenAccessibility.openSettings() }
-                        }.fixedSize().accessibilityIdentifier("zen.accessibility")
-                    }
-                    Divider().frame(height: 23)
-                    cell {
-                        setting("Auto-update Zen Suite", "arrow.triangle.2.circlepath", Binding(
-                            get: { services.updates == .automatic }, set: services.setAutomaticUpdates))
-                            .disabled(services.updates == .unavailable)
-                            .accessibilityIdentifier("zen.updates")
-                            .help("Check daily and install updates when Zen Suite quits.")
+                        } label: {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                            Text("Allowed").font(.callout).foregroundStyle(.secondary)
+                        }.buttonStyle(.plain).accessibilityIdentifier("zen.accessibility")
+                            .help("Open System Settings")
                     }
                 }
+                Divider()
+                row("Automatically check for Zen Suite updates", symbol: "arrow.triangle.2.circlepath") {
+                    Button("Check Now", action: services.checkNow)
+                        .buttonStyle(.link).font(.callout).fixedSize().padding(.trailing, 6)
+                        .accessibilityLabel("Check for Zen Suite updates").accessibilityIdentifier("zen.check")
+                    Toggle("Automatically check for Zen Suite updates", isOn: Binding(
+                        get: { suite.checksForHostUpdates }, set: suite.setHostChecks))
+                        .accessibilityIdentifier("zen.updates")
+                }
+                .disabled(services.updates == .unavailable)
             }
-            .overviewPanel()
-            .controlSize(.small)
+            .padding(.horizontal, 14).overviewPanel()
             if let error = services.loginError {
                 Text(error).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
             }
-            if !services.trusted {
-                ZenHint("Allow window switching, menu bar control and direct paste. Clipboard recording is separate.")
-            }
-            if suite.hideSuite {
-                ZenHint("Open Zen Suite from Finder or Spotlight to return to Settings.")
-            }
-            if services.updates == .unavailable {
-                ZenHint("Zen Suite updates are unavailable in this build.")
-            }
+            if suite.hideSuite { ZenHint("Open Zen Suite from Finder or Spotlight to return to Settings.") }
+            if services.updates == .unavailable { ZenHint("Zen Suite updates are unavailable in this build.") }
         }
-        .onAppear { services.refresh() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in services.refresh() }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in services.refresh() }
     }
 
-    private func cell<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        HStack(spacing: 6) { content() }
-            .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-            .padding(.horizontal, 13)
-    }
-
-    private func setting(_ title: String, _ symbol: String, _ binding: Binding<Bool>) -> some View {
-        Toggle(isOn: binding) {
-            Label(title, systemImage: symbol).frame(maxWidth: .infinity, alignment: .leading)
-        }.toggleStyle(.switch)
+    private func row<Controls: View>(_ title: String, symbol: String, @ViewBuilder controls: () -> Controls) -> some View {
+        HStack(spacing: 10) {
+            if symbol == "menubar.rectangle", let icon = NSImage(named: "SuiteTemplate") {
+                Image(nsImage: icon).renderingMode(.template).resizable().frame(width: 17, height: 17)
+                    .foregroundStyle(.secondary).accessibilityHidden(true)
+            } else {
+                Image(systemName: symbol).frame(width: 17).foregroundStyle(.secondary).accessibilityHidden(true)
+            }
+            Text(title)
+            Spacer(minLength: 0)
+            controls().labelsHidden().toggleStyle(.switch).controlSize(.small)
+        }.frame(minHeight: services.trusted ? 40 : 37)
     }
 }
 
@@ -242,7 +246,6 @@ private struct MenuPreview: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "apple.logo").accessibilityHidden(true)
-            Text("Finder").font(.callout.bold())
             Spacer(minLength: 4)
             ViewThatFits(in: .horizontal) {
                 shortcuts.fixedSize()
@@ -253,8 +256,7 @@ private struct MenuPreview: View {
             if !suite.hideSuite {
                 Button(action: showSystem) {
                     icon("SuiteTemplate", fallback: "square.grid.2x2.fill")
-                        .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 5))
-                }.help("Zen Suite settings").accessibilityLabel("Zen Suite settings")
+                }.help("Zen Suite general settings").accessibilityLabel("Zen Suite general settings")
             }
             Divider().frame(height: 16).overlay(.white.opacity(0.2))
             Image(systemName: "battery.100").accessibilityHidden(true)
@@ -262,7 +264,7 @@ private struct MenuPreview: View {
             Text("9:41 AM").font(.callout.weight(.medium)).fixedSize().accessibilityHidden(true)
         }
         .buttonStyle(.plain).foregroundStyle(.white)
-        .padding(.horizontal, 13).frame(height: 40)
+        .padding(.horizontal, 13).frame(height: 42)
         .background(LinearGradient(colors: [Color(red: 0.28, green: 0.27, blue: 0.41),
                                             Color(red: 0.19, green: 0.22, blue: 0.31)],
                                    startPoint: .leading, endPoint: .trailing), in: RoundedRectangle(cornerRadius: 10))

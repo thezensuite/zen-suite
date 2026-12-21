@@ -88,9 +88,54 @@ final class Suite: ObservableObject {
     private var lastCheck: Date?
     private var schedule: Task<Void, Never>?
     @Published private(set) var updateMessage: String?
-    @Published var automatic: Bool {
-        didSet { defaults.set(automatic, forKey: "automaticPlugins") }
+    @Published private(set) var lastCheckedApp: Utility?
+    private let automaticDefault: Bool
+    @Published private var automaticOverrides: [String: Bool]
+
+    func automaticUpdates(for app: Utility) -> Bool {
+        automaticOverrides[app.id] ?? automaticDefault
     }
+
+    func setAutomaticUpdates(_ enabled: Bool, for app: Utility) {
+        guard added.contains(app) else { return }
+        automaticOverrides[app.id] = enabled
+        defaults.set(automaticOverrides, forKey: "pluginUpdateChoices")
+    }
+
+    // The shared ZenKit state combines checks and downloads. This host permits
+    // checks only, so read Sparkle's check preference independently.
+    var checksForHostUpdates: Bool {
+        let services = host.services
+        if services.isPreview { return services.updates == .automatic }
+        guard services.updates != .unavailable else { return false }
+        return defaults.object(forKey: "SUEnableAutomaticChecks") as? Bool
+            ?? (Bundle.main.object(forInfoDictionaryKey: "SUEnableAutomaticChecks") as? Bool == true)
+    }
+
+    func setHostChecks(_ enabled: Bool) {
+        objectWillChange.send()
+        host.services.setAutomaticUpdates(enabled)
+    }
+
+    func needsAccess(_ app: Utility) -> Bool {
+        guard active.contains(app), !host.services.trusted else { return false }
+        return Utility.allCases.contains(app) || app.repo == "layout-zen"
+            || registry?.entry(app)?.permissions.contains("accessibility") == true
+    }
+
+    func appDescription(_ app: Utility) -> String {
+        if !added.contains(app), let requirement = requirement(for: app) { return requirement }
+        guard needsAccess(app) else {
+            return app == .switcher ? "Switch between apps and windows." : app.summary
+        }
+        switch app {
+        case .switcher: return "App switching only"
+        case .bar: return "Menu bar hiding unavailable"
+        case .clipboard: return "Direct paste unavailable"
+        default: return app.repo == "layout-zen" ? "Window snapping unavailable" : "Accessibility access needed"
+        }
+    }
+
     private var closing = false
     var refreshIcons: (() -> Void)?
 
@@ -99,7 +144,12 @@ final class Suite: ObservableObject {
          moduleID: @escaping (Utility) -> String = { $0.id }) {
         self.store = store
         self.systemMajor = systemMajor
-        automatic = defaults.object(forKey: "automaticPlugins") as? Bool ?? true
+        automaticOverrides = defaults.dictionary(forKey: "pluginUpdateChoices") as? [String: Bool] ?? [:]
+        // Existing installations defaulted to automatic downloads even when the switch was untouched.
+        let existing = defaults.object(forKey: "myApps") != nil || defaults.bool(forKey: "didWelcome")
+        let savedAutomatic = defaults.object(forKey: "automaticPlugins") as? Bool
+        automaticDefault = savedAutomatic ?? existing
+        if savedAutomatic == nil { defaults.set(existing, forKey: "automaticPlugins") }
         self.moduleID = moduleID
         self.host = host
         self.defaults = defaults
@@ -306,18 +356,21 @@ final class Suite: ObservableObject {
         active.contains(app) || slot(app)?.loaded != nil
     }
 
-    func checkUpdates(manual: Bool = false, now: Date = Date()) async {
+    func checkUpdates(manual: Bool = false, only selected: Utility? = nil, now: Date = Date()) async {
         guard let store, !closing, !checking, downloading == nil else { return }
         if !manual, let lastCheck, now.timeIntervalSince(lastCheck) < 5 * 60 { return }
-        lastCheck = now
+        if selected == nil { lastCheck = now }
+        lastCheckedApp = selected
+        updateMessage = nil
         checking = true
         defer { checking = false }
         await refreshRegistry(force: true)
         guard !closing else { return }
         let offline = store.source.usesRegistry && refreshedAt == nil
         var failed = offline
-        var found = [Utility: PluginRelease]()
-        for app in myApps {
+        var found = selected == nil ? [:] : candidates
+        if let selected { found[selected] = nil }
+        for app in myApps where selected == nil || selected == app {
             guard !closing else { return }
             do {
                 let entry = try await latest(app, store: store)
@@ -334,10 +387,15 @@ final class Suite: ObservableObject {
         candidates = found.filter { added.contains($0.key) }
         refreshReady(store)
         failedDownloads.formIntersection(candidates.keys)
-        updateMessage = failed ? "Couldn’t check all apps. Try again later." : nil
-        if automatic && !offline { await downloadUpdates(automatically: true) }
-        if manual && !failed && candidates.isEmpty && ready.isEmpty {
-            updateMessage = "Apps are up to date."
+        if failed {
+            updateMessage = selected.map { "Couldn’t check \($0.displayName). Try again later." }
+                ?? "Couldn’t check all apps. Try again later."
+        }
+        if !offline {
+            await downloadUpdates(only: selected, automatically: true)
+        }
+        if manual && !failed, let selected, candidates[selected] == nil, !ready.contains(selected) {
+            updateMessage = store.receipt(selected).pending == nil ? "Up to date" : "Applies on next enable"
         }
     }
 
@@ -356,7 +414,8 @@ final class Suite: ObservableObject {
               automatically || !checking else { return }
         defer { downloading = nil }
         for app in myApps where selected == nil || selected == app {
-            guard !closing, !automatically || automatic else { break }
+            guard !closing else { break }
+            guard !automatically || automaticUpdates(for: app) else { continue }
             guard let entry = candidates[app], !busy.contains(app), !stopping.contains(app) else { continue }
             downloading = app
             busy.insert(app)
@@ -364,6 +423,7 @@ final class Suite: ObservableObject {
             do {
                 let data = try await store.source.download(entry, for: app)
                 guard !closing, added.contains(app) else { return }
+                guard !automatically || automaticUpdates(for: app) else { continue }
                 try store.install(data, release: entry, for: app)
                 candidates[app] = nil
                 failedDownloads.remove(app)

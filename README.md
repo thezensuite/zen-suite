@@ -13,7 +13,7 @@ The app loads each utility in the same process using [ZenKit](https://github.com
 
 1. Select **Zen Suite** at the top of the sidebar to browse every available app. A cloud marks apps that will download on first use.
 2. Quit the corresponding standalone app, then turn on the switch to download, verify and start the plugin. Turning it off stops the plugin and keeps its preferences and data.
-3. Click **Menu Bar** on an enabled app to show its shortcut. The preview reflects your selections. Click an app icon in the preview to hide it again. macOS controls the actual icon order and positioning.
+3. Select **Show Icon** for an enabled app to show its shortcut. The preview reflects your selections. Click an app icon in the preview to hide it again. macOS controls the actual icon order and positioning.
 4. Use the gear or the sidebar to open an app’s settings. **Remove App…** deletes its downloaded module and shortcut. Its settings and data stay on this Mac.
 5. Click the Zen Suite menu bar icon for your installed apps. Choose **Manage Apps…** to see the full catalog.
 
@@ -25,8 +25,8 @@ If you used AltTabZen or CmdVZen inside Zen Suite, look for SwitchZen or Clipboa
 
 Select an added app in the sidebar to configure it. Right-click the Zen Suite icon for quick actions, Settings and Quit.
 
-Use **System** below the app list to show or hide the Zen Suite icon. Click the Zen Suite logo in the menu bar preview to scroll to this section.
-BarZen opens from the Zen Suite panel even with its extra icon off. Select **Menu Bar** next to BarZen for direct access. Older BarZen plugins keep their recovery button until updated and restarted.
+Use **General** below the app list to show or hide the Zen Suite icon. Click the Zen Suite logo in the menu bar preview to scroll to this section.
+BarZen opens from the Zen Suite panel even with its extra icon off. Select **Show Icon** next to BarZen for direct access. Older BarZen plugins keep their recovery button until updated and restarted.
 Reopen Zen Suite from Finder or Spotlight to return to Settings when the Zen Suite icon is hidden.
 
 The suite remembers enabled utilities across launches. Disable a utility before switching back to its standalone app.
@@ -34,17 +34,18 @@ Older standalone builds may lack the shared lock. Avoid launching them while the
 
 ## App updates
 
-Zen Suite checks for updates to installed apps at launch, every six hours, when you open Settings and when your Mac wakes. Automatic checks within five minutes of the last check are skipped. **Check for App Updates** checks immediately.
+Zen Suite checks for updates to installed apps at launch, every six hours, when you open Settings and when your Mac wakes. Automatic checks within five minutes of the last check are skipped. Choose **Check for Updates** in an installed app’s settings to check that app immediately.
 
-- With **Auto-update apps** on, Zen Suite downloads and verifies updates in the background. With it off, click the arrow beside one app in the sidebar, choose **Update** in that app’s settings, or use the button at the bottom of the sidebar for all available updates.
-- Choose **Restart & Update** to reopen Zen Suite and apply downloaded updates, or wait until the next launch. Apps that haven’t run in this session pick up their updates the next time you enable them.
-- The Zen Suite host itself uses Sparkle. Its version appears beside the logo in the sidebar. Use **Check for Zen Suite Updates** in **System** to check for a new version.
+- **Automatic updates** applies to the individual app. Existing installations keep their previous shared preference until you change it for an app. New installations start with automatic plugin downloads off.
+- Click the arrow beside an app name or choose **Update** in its settings to download and verify one update. **Update All** at the bottom of the sidebar includes only installed plugins.
+- Choose **Restart & Update** to reopen Zen Suite and apply downloaded updates, or wait until the next launch. Apps that have not run in this session pick up their updates the next time you enable them.
+- Zen Suite itself uses Sparkle. In **General**, turn on **Automatically check for Zen Suite updates** for daily checks or use **Check Now**. Sparkle prompts separately before installing a new version of the host.
 
 ## Privacy and permissions
 
 Zen Suite has its own bundle ID, preferences and clipboard storage. It does not import standalone history or permission grants.
 Clipboard recording requires a separate opt-in inside ClipboardZen. Turning it off in ClipboardZen prevents recording when you add the app again.
-Use System to review Accessibility access for window control, menu bar management and direct paste.
+Use **Open System Settings…** below the menu bar preview to allow window control, menu bar management and direct paste. The app list describes which features need access. Review the grant under **General**.
 If access is denied, you can still use Settings and disable individual utilities.
 Zen Suite does not register a login item on first launch.
 
