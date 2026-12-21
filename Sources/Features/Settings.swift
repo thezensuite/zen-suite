@@ -147,7 +147,8 @@ private struct AppSettings: View {
             if let error = suite.errors[app] {
                 ZenHint(error).padding(.horizontal, 22).padding(.top, 10)
             }
-            if suite.active.contains(app), let view = suite.owner(app).settingsView(for: suite.moduleID(app)) {
+            if suite.active.contains(app), !suite.stopping.contains(app),
+               let view = suite.owner(app).settingsView(for: suite.moduleID(app)) {
                 view.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 inactive

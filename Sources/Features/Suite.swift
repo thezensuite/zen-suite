@@ -513,7 +513,6 @@ final class Suite: ObservableObject {
     func disable(_ utility: Utility) async {
         guard !closing, active.contains(utility), stopping.insert(utility).inserted else { return }
         defer { stopping.remove(utility) }
-        if destination == .app(utility) { destination = .suite }
         defaults.set(false, forKey: utility.id)
         await Task.yield()
         do {
