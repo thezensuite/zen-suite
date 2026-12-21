@@ -31,12 +31,13 @@ private final class Probe: ZenModule {
 
 final class SuiteTests: XCTestCase {
     @MainActor private func fixture(_ modules: [any ZenModule], saved: [String: Any] = [:],
-                                    systemMajor: Int = ProcessInfo.processInfo.operatingSystemVersion.majorVersion) throws -> Suite {
+                                    systemMajor: Int = ProcessInfo.processInfo.operatingSystemVersion.majorVersion,
+                                    store: PluginStore? = nil, services: ZenServices? = nil) throws -> Suite {
         let id = "test.zen." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: id))
         addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: id) }
         for (key, value) in saved { defaults.set(value, forKey: key) }
-        let services = ZenServices(previewLogin: .off, trusted: false, updates: .unavailable, version: "0.1.0")
+        let services = services ?? ZenServices(previewLogin: .off, trusted: false, updates: .unavailable, version: "0.1.0")
         let host = try ZenModuleHost(modules: modules, services: services, namespace: id)
         let probes = modules.compactMap { $0 as? Probe }
         let ids = Dictionary(uniqueKeysWithValues: zip(Utility.allCases, probes.map(\.id)))
@@ -44,7 +45,7 @@ final class SuiteTests: XCTestCase {
             let domain = id + ".modules." + probe.id
             addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: domain) }
         }
-        return Suite(host: host, defaults: defaults, systemMajor: systemMajor, moduleID: { ids[$0] ?? $0.id })
+        return Suite(host: host, defaults: defaults, store: store, systemMajor: systemMajor, moduleID: { ids[$0] ?? $0.id })
     }
 
     @MainActor func testSuiteIconReturnsToItsMostRecentPositionAfterRemoval() throws {
@@ -243,7 +244,7 @@ final class SuiteTests: XCTestCase {
         suite.destination = .app(.switcher)
         await suite.remove(.switcher)
         XCTAssertEqual(probe.events.suffix(3), ["created", "started", "stopped"])
-        XCTAssertEqual(suite.destination, .discover)
+        XCTAssertEqual(suite.destination, .suite)
         XCTAssertTrue(suite.myApps.isEmpty)
         XCTAssertTrue(suite.shortcuts.isEmpty)
         XCTAssertFalse(suite.host.isEnabled(probe.id))
@@ -340,12 +341,13 @@ final class SuiteTests: XCTestCase {
         await suite.shutdown()
     }
 
-    @MainActor func testOptionalBarIconSettingsRender() throws {
-        let suite = try fixture([], saved: ["myApps": Utility.allCases.map(\.id)])
+    @MainActor func testOptionalBarIconSettingsRender() async throws {
+        let suite = try fixture([Probe(), Probe()], systemMajor: 26)
+        suite.add(.bar)
         for visible in [false, true] {
             suite.shortcuts = visible ? [.bar] : []
             for dark in [false, true] {
-                let data = try ZenSnapshot.render(SuiteSettings(suite: suite, initial: .secondary), dark: dark)
+                let data = try ZenSnapshot.render(SuiteSettings(suite: suite), dark: dark)
                 XCTAssertNotNil(NSImage(data: data))
                 if let path = ProcessInfo.processInfo.environment["SUITE_PREVIEW_OUTPUT"] {
                     try data.write(to: URL(fileURLWithPath:path)
@@ -353,34 +355,321 @@ final class SuiteTests: XCTestCase {
                 }
             }
         }
+        await suite.shutdown()
+    }
+
+    @MainActor func testSingleUpdateLeavesOtherAppsAndNavigationAlone() async throws {
+        let (suite, _) = try updateFixture()
+        suite.destination = .app(.bar)
+        await suite.checkUpdates(manual: true)
+        XCTAssertTrue(suite.canDownload(.clipboard))
+        XCTAssertFalse(suite.canDownload(.bar))
+        await suite.downloadUpdates(only: .clipboard)
+        XCTAssertEqual(suite.ready, [.clipboard])
+        XCTAssertEqual(Set(suite.candidates.keys), [.switcher])
+        XCTAssertNil(suite.store?.receipt(.switcher).pending)
+        XCTAssertEqual(suite.destination, .app(.bar))
+        await suite.downloadUpdates(only: .clipboard)
+        XCTAssertNil(suite.store?.receipt(.switcher).pending)
+        await suite.downloadUpdates()
+        XCTAssertEqual(suite.ready, [.clipboard, .switcher])
+        await suite.shutdown()
+    }
+
+    @MainActor func testPreviewMirrorsEnabledShortcutsAndLegacyBarIcon() async throws {
+        let suite = try fixture([Probe(), Probe(), Probe()], systemMajor: 26)
+        var changes = 0
+        suite.refreshIcons = { changes += 1 }
+        suite.setMenuIcon(true, for: .switcher)
+        XCTAssertEqual(changes, 0)
+        XCTAssertTrue(suite.previewIcons.isEmpty)
+        suite.retry(.switcher)
+        suite.setMenuIcon(true, for: .switcher)
+        XCTAssertEqual(changes, 2)
+        XCTAssertEqual(suite.previewIcons, [.switcher])
+        await suite.disable(.switcher)
+        XCTAssertTrue(suite.previewIcons.isEmpty)
+        XCTAssertTrue(suite.shortcuts.contains(.switcher))
+        suite.retry(.switcher)
+        suite.retry(.bar)
+        suite.updateBarIcon(anchor: nil, center: NotificationCenter())
+        XCTAssertFalse(suite.canChangeIcon(.bar))
+        suite.setMenuIcon(false, for: .bar)
+        XCTAssertEqual(suite.previewIcons, [.switcher, .bar])
+        suite.setMenuIcon(false, for: .switcher)
+        XCTAssertEqual(suite.previewIcons, [.bar])
+        XCTAssertTrue(suite.shortcuts.isEmpty)
+        await suite.shutdown()
+    }
+
+    // Use a pinned, local catalog and synthetic receipts. No executable is loaded.
+    @MainActor private func updateFixture(automatic: Bool = false) throws -> (Suite, URL) {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        addTeardownBlock { try FileManager.default.removeItem(at: base) }
+        let applications = Utility.allCases
+        let data = Data("test payload".utf8)
+        let entries = applications.map { app in
+            PluginRelease(name: app.rawValue, version: app == .bar ? "1.0.0" : "1.1.0",
+                          sha256: pluginHash(data), api: 1)
+        }
+        let catalog = try JSONEncoder().encode(PluginCatalog(plugins: entries))
+        try catalog.write(to: base.appendingPathComponent("catalog.json"))
+        let source = PluginSource(base: base, team: nil, localHash: pluginHash(catalog))
+        let store = PluginStore(source: source, root: base.appendingPathComponent("plugins"))
+        let suite = try fixture(applications.map { _ in Probe() }, saved: [
+            "myApps": applications.map(\.id), "automaticPlugins": automatic
+        ], store: store)
+        for (app, entry) in zip(applications, entries) {
+            try data.write(to: base.appendingPathComponent(entry.file))
+            let installed = PluginRelease(name: app.rawValue, version: "1.0.0", sha256: pluginHash(data), api: 1)
+            let directory = store.root.appendingPathComponent(app.rawValue)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try JSONEncoder().encode(PluginReceipt(current: installed))
+                .write(to: directory.appendingPathComponent("state.json"))
+            suite.enable(app)
+        }
+        return (suite, base)
+    }
+
+    @MainActor func testPerAppDownloadsRespectExistingPreferencesAndManualBatch() async throws {
+        let (suite, _) = try updateFixture(automatic: true)
+        suite.setAutomaticUpdates(false, for: .clipboard)
+        await suite.checkUpdates()
+        XCTAssertEqual(suite.ready, [.switcher])
+        XCTAssertEqual(Set(suite.candidates.keys), [.clipboard])
+        XCTAssertNil(suite.store?.receipt(.clipboard).pending)
+        XCTAssertEqual(suite.defaults.object(forKey: "automaticPlugins") as? Bool, true)
+        let restored = Suite(host: suite.host, defaults: suite.defaults, store: suite.store)
+        XCTAssertFalse(restored.automaticUpdates(for: .clipboard))
+        XCTAssertTrue(restored.automaticUpdates(for: .switcher))
+        await suite.downloadUpdates()
+        XCTAssertEqual(suite.ready, [.switcher, .clipboard])
+        XCTAssertFalse(suite.automaticUpdates(for: .clipboard))
+        XCTAssertNil(suite.defaults.object(forKey: "SUEnableAutomaticChecks"))
+        await suite.shutdown()
+    }
+
+    @MainActor func testSingleCheckPreservesOtherAppAndDoesNotThrottleScheduledScan() async throws {
+        let (suite, _) = try updateFixture()
+        let now = Date()
+        await suite.checkUpdates(manual: true, only: .clipboard, now: now)
+        XCTAssertEqual(Set(suite.candidates.keys), [.clipboard])
+        await suite.checkUpdates(now: now)
+        XCTAssertEqual(Set(suite.candidates.keys), [.clipboard, .switcher])
+        suite.setAutomaticUpdates(true, for: .clipboard)
+        await suite.checkUpdates(manual: true, only: .clipboard, now: now)
+        XCTAssertEqual(suite.ready, [.clipboard])
+        XCTAssertEqual(Set(suite.candidates.keys), [.switcher])
+        XCTAssertNil(suite.store?.receipt(.switcher).pending)
+        await suite.shutdown()
+    }
+
+    @MainActor func testFreshAndExistingDefaultsAndAuthorizationStates() async throws {
+        let fresh = try fixture([Probe()])
+        XCTAssertFalse(fresh.automaticUpdates(for: .switcher))
+        fresh.add(.switcher)
+        XCTAssertTrue(fresh.needsAccess(.switcher))
+        XCTAssertEqual(fresh.appDescription(.switcher), "App switching only")
+        XCTAssertFalse(fresh.needsAccess(.bar))
+        XCTAssertFalse(fresh.checksForHostUpdates)
+        await fresh.shutdown()
+        let trusted = ZenServices(previewLogin: .off, trusted: true, updates: .automatic)
+        let prior = try fixture([Probe()], saved: ["didWelcome": true], services: trusted)
+        prior.add(.switcher)
+        XCTAssertTrue(prior.automaticUpdates(for: .switcher))
+        XCTAssertFalse(prior.needsAccess(.switcher))
+        prior.setAutomaticUpdates(false, for: .switcher)
+        XCTAssertTrue(prior.checksForHostUpdates)
+        await prior.shutdown()
+    }
+
+    @MainActor func testCheckDownloadAndExplicitRestart() async throws {
+        let (suite, _) = try updateFixture()
+        var restarts = 0
+        suite.relaunch = { restarts += 1 }
+        await suite.checkUpdates(manual: true)
+        XCTAssertEqual(Set(suite.candidates.keys), [.switcher, .clipboard])
+        XCTAssertNil(suite.store?.receipt(.clipboard).pending)
+        suite.restartToUpdate()
+        XCTAssertEqual(restarts, 0)
+        await suite.downloadUpdates()
+        XCTAssertTrue(suite.candidates.isEmpty)
+        XCTAssertEqual(suite.ready, [.switcher, .clipboard])
+        XCTAssertEqual(suite.store?.receipt(.switcher).current?.version, "1.0.0")
+        XCTAssertEqual(suite.store?.receipt(.clipboard).pending?.version, "1.1.0")
+        await suite.checkUpdates(manual: true)
+        XCTAssertTrue(suite.candidates.isEmpty)
+        XCTAssertEqual(restarts, 0)
+        suite.restartToUpdate()
+        XCTAssertEqual(restarts, 1)
+        suite.relaunch = { throw PluginError.restart }
+        suite.restartToUpdate()
+        XCTAssertTrue(suite.restartFailed)
+        await suite.shutdown()
+        XCTAssertFalse(suite.canRestart)
+    }
+
+    @MainActor func testFailedDownloadKeepsSuccessfulUpdateAndRetriesOnlyFailedApp() async throws {
+        let (suite, base) = try updateFixture(automatic: true)
+        let source = try XCTUnwrap(suite.store?.source)
+        let catalog = try await source.catalog()
+        let url = base.appendingPathComponent(try catalog.release(for: .clipboard).file)
+        let payload = try Data(contentsOf: url)
+        try Data("invalid".utf8).write(to: url)
+        await suite.checkUpdates()
+        XCTAssertEqual(suite.ready, [.switcher])
+        XCTAssertEqual(Set(suite.candidates.keys), [.clipboard])
+        XCTAssertEqual(suite.failedDownloads, [.clipboard])
+        XCTAssertNil(suite.store?.receipt(.clipboard).pending)
+        XCTAssertTrue(suite.busy.isEmpty)
+        try payload.write(to: url)
+        await suite.downloadUpdates()
+        XCTAssertEqual(suite.ready, [.clipboard, .switcher])
+        XCTAssertTrue(suite.failedDownloads.isEmpty)
+        await suite.remove(.switcher)
+        XCTAssertEqual(suite.ready, [.clipboard])
+        await suite.shutdown()
+    }
+
+    @MainActor func testThrottlingAndUnloadedAppsDoNotAskToRestart() async throws {
+        let (suite, _) = try updateFixture()
+        await suite.disable(.clipboard)
+        let now = Date()
+        await suite.checkUpdates(now: now)
+        await suite.remove(.switcher)
+        XCTAssertEqual(Set(suite.candidates.keys), [.clipboard])
+        suite.setAutomaticUpdates(true, for: .clipboard)
+        await suite.checkUpdates(now: now.addingTimeInterval(120))
+        XCTAssertNil(suite.store?.receipt(.clipboard).pending)
+        await suite.checkUpdates(now: now.addingTimeInterval(301))
+        XCTAssertNotNil(suite.store?.receipt(.clipboard).pending)
+        XCTAssertTrue(suite.ready.isEmpty)
+        XCTAssertTrue(suite.candidates.isEmpty)
+        XCTAssertFalse(suite.canRestart)
+        await suite.shutdown()
+    }
+
+    @MainActor private func registerSettingsIcons() throws -> [NSImage] {
+        let icons = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Resources/Utilities")
+        var registered = [NSImage]()
+        for app in Utility.allCases where NSImage(named: app.displayName) == nil {
+            let image = try XCTUnwrap(NSImage(contentsOf: icons.appendingPathComponent(app.displayName + ".png")))
+            XCTAssertTrue(image.setName(app.displayName))
+            registered.append(image)
+        }
+        for name in ["SuiteTemplate"] + Utility.allCases.map({ $0.displayName + "Template" }) where NSImage(named: name) == nil {
+            let folder = name == "SuiteTemplate" ? icons.deletingLastPathComponent() : icons
+            let file = folder.appendingPathComponent(name + "@2x.png")
+            let image = try XCTUnwrap(NSImage(contentsOf: file))
+            XCTAssertTrue(image.setName(name))
+            registered.append(image)
+        }
+        return registered
+    }
+
+    @MainActor func testAppUpdateRemainsOnSelectedPageUntilRestart() async throws {
+        let (suite, _) = try updateFixture()
+        suite.destination = .app(.clipboard)
+        await suite.checkUpdates(manual: true)
+        let available = try ZenSnapshot.render(SuiteSettings(suite: suite), dark: true)
+        XCTAssertTrue(suite.canDownload(.clipboard))
+        await suite.downloadUpdates(only: .clipboard)
+        let ready = try ZenSnapshot.render(SuiteSettings(suite: suite), dark: true)
+        XCTAssertNotEqual(available, ready)
+        XCTAssertEqual(suite.destination, .app(.clipboard))
+        XCTAssertTrue(suite.ready.contains(.clipboard))
+        XCTAssertFalse(suite.canDownload(.clipboard))
+        XCTAssertTrue(suite.canDownload(.switcher))
+        XCTAssertTrue(suite.canRestart)
+        await suite.shutdown()
+    }
+
+    @MainActor func testUpdateFooterPreviews() async throws {
+        let (suite, base) = try updateFixture()
+        let registered = try registerSettingsIcons()
+        defer { for image in registered { image.setName(nil) } }
+        suite.setMenuIcon(true, for: .switcher)
+        suite.setMenuIcon(true, for: .clipboard)
+        var header = [Bool: Data]()
+        var navigation = [Bool: Data]()
+        var footer = [Bool: Data]()
+        for state in ["idle", "available", "partial", "ready"] {
+            if state == "available" { await suite.checkUpdates() }
+            if state == "partial" {
+                let entry = try XCTUnwrap(suite.candidates[.clipboard])
+                let file = base.appendingPathComponent(entry.file)
+                let original = try Data(contentsOf: file)
+                try FileManager.default.removeItem(at: file)
+                await suite.downloadUpdates()
+                try original.write(to: file)
+                XCTAssertEqual(suite.failedDownloads, [.clipboard])
+                XCTAssertEqual(suite.ready, [.switcher])
+            }
+            if state == "ready" { await suite.downloadUpdates() }
+            for dark in [false, true] {
+                let data = try ZenSnapshot.render(SuiteSettings(suite: suite), dark: dark)
+                // Compare the sidebar against the idle render on this OS and appearance.
+                let image = try XCTUnwrap(NSBitmapImageRep(data: data)?.cgImage)
+                let scale = CGFloat(image.height) / 628
+                func sidebar(_ y: CGFloat, _ height: CGFloat, width: CGFloat = 200) throws -> Data {
+                    let rect = CGRect(x: 0, y: y * scale, width: width * scale, height: height * scale)
+                    let crop = try XCTUnwrap(image.cropping(to: rect))
+                    return try XCTUnwrap(NSBitmapImageRep(cgImage: crop).representation(using: .png, properties: [:]))
+                }
+                // Status controls can change, but names and locations must stay fixed.
+                let title = try sidebar(0, 60)
+                let list = try sidebar(60, 400, width: 152)
+                let controls = try sidebar(584, 30)
+                if state == "idle" {
+                    header[dark] = title
+                    navigation[dark] = list
+                    footer[dark] = controls
+                } else {
+                    try ZenSnapshot.compare(title, to: XCTUnwrap(header[dark]))
+                    try ZenSnapshot.compare(list, to: XCTUnwrap(navigation[dark]))
+                    XCTAssertNotEqual(controls, footer[dark], "Expected the update action at the bottom of the sidebar")
+                }
+                if let path = ProcessInfo.processInfo.environment["ZEN_SNAPSHOT_OUTPUT"] {
+                    let root = URL(fileURLWithPath: path)
+                    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+                    let mode = dark ? "dark" : "light"
+                    try data.write(to: root.appendingPathComponent("updates-\(state)-\(mode).png"))
+                }
+            }
+        }
+        await suite.shutdown()
     }
 
     @MainActor func testSnapshots() async throws {
         let suite = try fixture([Probe()], saved: ["myApps": [Utility.switcher.id, Utility.clipboard.id]])
         let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("References")
-        let icons = dir.deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Resources/Utilities")
-        for utility in Utility.allCases {
-            let url = icons.appendingPathComponent(utility.displayName + ".png")
-            let image = try XCTUnwrap(NSImage(contentsOf: url))
-            XCTAssertTrue(image.setName(utility.displayName))
-        }
+        let registered = try registerSettingsIcons()
+        defer { for image in registered { image.setName(nil) } }
         let record = ProcessInfo.processInfo.environment["ZEN_RECORD_SNAPSHOTS"] == "1"
-        suite.enable(.switcher)
-        for section in [ZenSection.primary, .secondary, .system] {
-            try ZenSnapshot.verify(SuiteSettings(suite: suite, initial: section),
-                name: section.rawValue, directory: dir, record: record)
+
+        @MainActor func verify<V: View>(_ view: V, _ name: String) throws {
+            try ZenSnapshot.verify(view, name: name, directory: dir, record: record)
         }
-        try ZenSnapshot.verify(QuickPanel(suite: suite, open: { _ in }, settings: { _ in }),
-                               name: "panel", directory: dir, record: record)
+        suite.enable(.switcher)
+        suite.setMenuIcon(true, for: .switcher)
+        try verify(SuiteSettings(suite: suite), "primary")
+        suite.destination = .app(.clipboard)
+        try verify(SuiteSettings(suite: suite), "app")
+        try verify(QuickPanel(suite: suite, open: { _ in }, settings: { _ in }), "panel")
         await suite.shutdown()
 
+        let services = ZenServices(previewLogin: .approvalRequired, trusted: true, updates: .automatic, version: "0.1.5")
+        let system = try fixture(Suite.modules(), services: services)
+        system.hideSuite = true
+        try verify(SuiteSettings(suite: system), "system")
+        await system.shutdown()
+
         let fresh = try fixture(Suite.modules())
-        fresh.destination = .discover
-        try ZenSnapshot.verify(SuiteSettings(suite: fresh), name: "discover", directory: dir, record: record)
-        try ZenSnapshot.verify(QuickPanel(suite: fresh, open: { _ in }, settings: { _ in }),
-                               name: "empty", directory: dir, record: record)
+        try verify(SuiteSettings(suite: fresh), "fresh")
+        try verify(QuickPanel(suite: fresh, open: { _ in }, settings: { _ in }), "empty")
         await fresh.shutdown()
     }
 }

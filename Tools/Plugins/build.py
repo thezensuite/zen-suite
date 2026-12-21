@@ -58,9 +58,10 @@ class Build:
         spec = PLUGINS[name]
         if not re.fullmatch(r"(?:0|[1-9][0-9]{0,5})(?:\.(?:0|[1-9][0-9]{0,5})){2}", version):
             raise ValueError("Invalid plugin version")
-        # This policy-only pin has identical Sources and Package.swift to the host runtime.
+        # Keep reviewed API 1 consumers compatible with the host-only settings change.
         pins = {PINS["zen-kit"]}
-        if PINS["zen-kit"] == "ecd4b0d5fe8db76eda55b4eb88c61ca8e301ee9b":
+        if PINS["zen-kit"] == "73570d4e04088d7bbfec53b340a60b8d7061d52c":
+            pins.add("ecd4b0d5fe8db76eda55b4eb88c61ca8e301ee9b")
             pins.add("fd52792a31838da902a72d7221cbe4215254e839")
         lock = json.loads((checkout / "Package.resolved").read_text())
         sdk, = [p for p in lock["pins"] if p["identity"] == "zen-kit"]

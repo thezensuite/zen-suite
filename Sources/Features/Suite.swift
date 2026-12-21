@@ -3,7 +3,7 @@ import ZenModule
 import ZenSystem
 
 enum Destination: Equatable {
-    case suite, discover, app(Utility)
+    case suite, app(Utility)
 }
 
 @MainActor
@@ -38,6 +38,29 @@ final class Suite: ObservableObject {
     }
     @Published private(set) var legacyBarIcon = false
 
+    func menuIconEnabled(_ app: Utility) -> Bool {
+        shortcuts.contains(app) || (app == .bar && legacyBarIcon)
+    }
+
+    var previewIcons: [Utility] {
+        myApps.filter { active.contains($0) && menuIconEnabled($0) }
+    }
+
+    func canChangeIcon(_ app: Utility) -> Bool {
+        active.contains(app) && !stopping.contains(app) && !(app == .bar && legacyBarIcon)
+    }
+
+    func setMenuIcon(_ visible: Bool, for app: Utility) {
+        guard canChangeIcon(app), visible != shortcuts.contains(app) else { return }
+        if visible { shortcuts.insert(app) } else { shortcuts.remove(app) }
+        refreshIcons?()
+    }
+
+    func canEnable(_ app: Utility) -> Bool {
+        !closing && !busy.contains(app) && !stopping.contains(app)
+            && (added.contains(app) || requirement(for: app) == nil)
+    }
+
     // BarZen owns its positioning window even when the shortcut is off.
     // Ask the loaded session synchronously so older plugins keep their
     // recovery button and never get a second host-created status item.
@@ -55,11 +78,64 @@ final class Suite: ObservableObject {
     let store: PluginStore?
     @Published private(set) var busy = Set<Utility>()
     @Published private(set) var checking = false
-    @Published private(set) var updates = Set<Utility>()
+    @Published private(set) var candidates = [Utility: PluginRelease]()
+    @Published private(set) var ready = Set<Utility>()
+    @Published private(set) var downloading: Utility?
+    @Published private(set) var restartFailed = false
+    @Published private(set) var failedDownloads = Set<Utility>()
+    @Published var confirmRestart = false
+    var relaunch: (() throws -> Void)?
+    private var lastCheck: Date?
+    private var schedule: Task<Void, Never>?
     @Published private(set) var updateMessage: String?
-    @Published var automatic: Bool {
-        didSet { defaults.set(automatic, forKey: "automaticPlugins") }
+    @Published private(set) var lastCheckedApp: Utility?
+    private let automaticDefault: Bool
+    @Published private var automaticOverrides: [String: Bool]
+
+    func automaticUpdates(for app: Utility) -> Bool {
+        automaticOverrides[app.id] ?? automaticDefault
     }
+
+    func setAutomaticUpdates(_ enabled: Bool, for app: Utility) {
+        guard added.contains(app) else { return }
+        automaticOverrides[app.id] = enabled
+        defaults.set(automaticOverrides, forKey: "pluginUpdateChoices")
+    }
+
+    // The shared ZenKit state combines checks and downloads. This host permits
+    // checks only, so read Sparkle's check preference independently.
+    var checksForHostUpdates: Bool {
+        let services = host.services
+        if services.isPreview { return services.updates == .automatic }
+        guard services.updates != .unavailable else { return false }
+        return defaults.object(forKey: "SUEnableAutomaticChecks") as? Bool
+            ?? (Bundle.main.object(forInfoDictionaryKey: "SUEnableAutomaticChecks") as? Bool == true)
+    }
+
+    func setHostChecks(_ enabled: Bool) {
+        objectWillChange.send()
+        host.services.setAutomaticUpdates(enabled)
+    }
+
+    func needsAccess(_ app: Utility) -> Bool {
+        guard active.contains(app), !host.services.trusted else { return false }
+        return Utility.allCases.contains(app) || app.repo == "layout-zen"
+            || registry?.entry(app)?.permissions.contains("accessibility") == true
+    }
+
+    func appDescription(_ app: Utility) -> String {
+        if !added.contains(app), let requirement = requirement(for: app) { return requirement }
+        guard needsAccess(app) else {
+            return app == .switcher ? "Switch between apps and windows." : app.summary
+        }
+        switch app {
+        case .switcher: return "App switching only"
+        case .bar: return "Menu bar hiding unavailable"
+        case .clipboard: return "Direct paste unavailable"
+        default: return app.repo == "layout-zen" ? "Window snapping unavailable" : "Accessibility access needed"
+        }
+    }
+
     private var closing = false
     var refreshIcons: (() -> Void)?
 
@@ -68,7 +144,12 @@ final class Suite: ObservableObject {
          moduleID: @escaping (Utility) -> String = { $0.id }) {
         self.store = store
         self.systemMajor = systemMajor
-        automatic = defaults.object(forKey: "automaticPlugins") as? Bool ?? true
+        automaticOverrides = defaults.dictionary(forKey: "pluginUpdateChoices") as? [String: Bool] ?? [:]
+        // Existing installations defaulted to automatic downloads even when the switch was untouched.
+        let existing = defaults.object(forKey: "myApps") != nil || defaults.bool(forKey: "didWelcome")
+        let savedAutomatic = defaults.object(forKey: "automaticPlugins") as? Bool
+        automaticDefault = savedAutomatic ?? existing
+        if savedAutomatic == nil { defaults.set(existing, forKey: "automaticPlugins") }
         self.moduleID = moduleID
         self.host = host
         self.defaults = defaults
@@ -178,6 +259,7 @@ final class Suite: ObservableObject {
         registry = checked
         defaults.set(data, forKey: "registryV1")
         available = checked.plugins.map(\.app) + Utility.allCases.filter { checked.entry($0) == nil && added.contains($0) }
+        if case .app(let selected) = destination, !available.contains(selected) { destination = .suite }
     }
 
     func refreshRegistry(force: Bool = false) async {
@@ -224,8 +306,13 @@ final class Suite: ObservableObject {
     func version(_ app: Utility) -> String? {
         guard let store else { return nil }
         let state = store.receipt(app)
-        if let next = state.pending { return "v\(next.version) · Restart to apply" }
-        return state.current.map { "v" + $0.version }
+        let current = state.current.map { "v" + $0.version }
+        if let next = candidates[app] ?? state.pending {
+            let versions = (current.map { $0 + " → " } ?? "") + "v" + next.version
+            if candidates[app] != nil { return versions }
+            return versions + (needsRestart(app) ? " · Ready" : " · On next enable")
+        }
+        return current
     }
 
     func add(_ utility: Utility) {
@@ -264,28 +351,95 @@ final class Suite: ObservableObject {
         } else { enable(app) }
     }
 
-    func checkUpdates() async {
-        guard let store, !closing, !checking, !added.isEmpty else { return }
+    // A library that was mapped and then switched off is still in this process.
+    private func needsRestart(_ app: Utility) -> Bool {
+        active.contains(app) || slot(app)?.loaded != nil
+    }
+
+    func checkUpdates(manual: Bool = false, only selected: Utility? = nil, now: Date = Date()) async {
+        guard let store, !closing, !checking, downloading == nil else { return }
+        if !manual, let lastCheck, now.timeIntervalSince(lastCheck) < 5 * 60 { return }
+        if selected == nil { lastCheck = now }
+        lastCheckedApp = selected
+        updateMessage = nil
         checking = true
         defer { checking = false }
         await refreshRegistry(force: true)
-        var failed = store.source.usesRegistry && refreshedAt == nil
-        for app in myApps where !busy.contains(app) && !stopping.contains(app) {
+        guard !closing else { return }
+        let offline = store.source.usesRegistry && refreshedAt == nil
+        var failed = offline
+        var found = selected == nil ? [:] : candidates
+        if let selected { found[selected] = nil }
+        for app in myApps where selected == nil || selected == app {
             guard !closing else { return }
+            do {
+                let entry = try await latest(app, store: store)
+                guard added.contains(app) else { continue }
+                let state = store.receipt(app)
+                guard let installed = state.pending ?? state.current else { continue }
+                found[app] = entry.newer(than: installed) ? entry : nil
+            } catch {
+                if case PluginError.unsupported = error { continue }
+                failed = true
+            }
+        }
+        guard !closing else { return }
+        candidates = found.filter { added.contains($0.key) }
+        refreshReady(store)
+        failedDownloads.formIntersection(candidates.keys)
+        if failed {
+            updateMessage = selected.map { "Couldn’t check \($0.displayName). Try again later." }
+                ?? "Couldn’t check all apps. Try again later."
+        }
+        if !offline {
+            await downloadUpdates(only: selected, automatically: true)
+        }
+        if manual && !failed, let selected, candidates[selected] == nil, !ready.contains(selected) {
+            updateMessage = store.receipt(selected).pending == nil ? "Up to date" : "Applies on next enable"
+        }
+    }
+
+    private func refreshReady(_ store: PluginStore) {
+        ready = Set(myApps.filter { needsRestart($0) && store.receipt($0).pending != nil })
+        if ready.isEmpty { restartFailed = false }
+    }
+
+    func canDownload(_ app: Utility) -> Bool {
+        !closing && !checking && downloading == nil && candidates[app] != nil
+            && added.contains(app) && !busy.contains(app) && !stopping.contains(app)
+    }
+
+    func downloadUpdates(only selected: Utility? = nil, automatically: Bool = false) async {
+        guard let store, !closing, downloading == nil, !candidates.isEmpty,
+              automatically || !checking else { return }
+        defer { downloading = nil }
+        for app in myApps where selected == nil || selected == app {
+            guard !closing else { break }
+            guard !automatically || automaticUpdates(for: app) else { continue }
+            guard let entry = candidates[app], !busy.contains(app), !stopping.contains(app) else { continue }
+            downloading = app
             busy.insert(app)
             defer { busy.remove(app) }
             do {
-                let entry = try await latest(app, store: store)
-                let state = store.receipt(app)
-                if let installed = state.pending ?? state.current, !entry.newer(than: installed) { continue }
                 let data = try await store.source.download(entry, for: app)
                 guard !closing, added.contains(app) else { return }
+                guard !automatically || automaticUpdates(for: app) else { continue }
                 try store.install(data, release: entry, for: app)
-            } catch { failed = true }
+                candidates[app] = nil
+                failedDownloads.remove(app)
+            } catch { failedDownloads.insert(app) }
         }
-        updates = Set(myApps.filter { store.receipt($0).pending != nil })
-        updateMessage = failed ? "Some updates failed. Try again later." :
-            (updates.isEmpty ? "Apps are up to date." : "Restart Zen Suite to apply updates.")
+        refreshReady(store)
+    }
+
+    var canRestart: Bool {
+        !closing && !checking && !ready.isEmpty && busy.isEmpty && stopping.isEmpty && downloading == nil
+    }
+
+    func restartToUpdate() {
+        guard canRestart, let relaunch else { return }
+        do { try relaunch() }
+        catch { restartFailed = true }
     }
 
     private func register(_ utility: Utility) {
@@ -303,7 +457,9 @@ final class Suite: ObservableObject {
         if destination == .app(utility) { destination = .suite }
         do { try store?.remove(utility) }
         catch { errors[utility] = "Couldn’t remove the app. Try again."; return }
-        updates.remove(utility)
+        ready.remove(utility)
+        candidates[utility] = nil
+        failedDownloads.remove(utility)
         errors[utility] = nil
         shortcuts.remove(utility)
         if renamed.remove(utility) != nil {
@@ -312,7 +468,6 @@ final class Suite: ObservableObject {
         defaults.removeObject(forKey: utility.id)
         added.remove(utility)
         saveApps()
-        if added.isEmpty { destination = .discover }
     }
 
     func start() {
@@ -321,11 +476,13 @@ final class Suite: ObservableObject {
             if store != nil && version(utility) == nil { retry(utility) }
             else { enable(utility) }
         }
-        if store != nil {
-            Task { [weak self] in
-                guard let self else { return }
-                if automatic && !added.isEmpty { await checkUpdates() }
-                else { await refreshRegistry() }
+        if store != nil, schedule == nil {
+            schedule = Task { [weak self] in
+                while !Task.isCancelled, self != nil {
+                    await self?.checkUpdates()
+                    do { try await Task.sleep(for: .seconds(6 * 60 * 60)) }
+                    catch { break }
+                }
             }
         }
     }
@@ -337,7 +494,7 @@ final class Suite: ObservableObject {
             if let slot = slot(utility) {
                 guard let store else { throw PluginError.missing }
                 try store.load(utility, into: slot)
-                if store.receipt(utility).pending == nil { updates.remove(utility) }
+                if store.receipt(utility).pending == nil { ready.remove(utility) }
             }
             try owner(utility).enable(moduleID(utility))
             active.insert(utility)
@@ -379,6 +536,7 @@ final class Suite: ObservableObject {
     func shutdown() async {
         closing = true
         destination = .suite
+        schedule?.cancel()
         refreshing?.cancel()
         for other in extensions.values { await other.shutdown() }
         await host.shutdown()

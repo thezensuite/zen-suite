@@ -11,7 +11,10 @@ assert app["bundleID"] == info["CFBundleIdentifier"] == "com.thezensuite.ZenSuit
 assert app["product"] == info["CFBundleExecutable"] == "ZenSuite"
 assert app["minimumSystem"] == info["LSMinimumSystemVersion"]
 assert info["LSUIElement"] and info["LSMultipleInstancesProhibited"]
-assert info["SUEnableAutomaticChecks"] and info["SUAutomaticallyUpdate"]
+# Scheduled checks use Sparkle's standard prompt, including on upgrades
+# from a build with a saved automatic download preference.
+assert info["SUEnableAutomaticChecks"] and info["SUScheduledCheckInterval"] == 86400
+assert info["SUAutomaticallyUpdate"] is False and info["SUAllowsAutomaticUpdates"] is False
 assert info["SURequireSignedFeed"] and info["SUVerifyUpdateBeforeExtraction"]
 assert info["SURequireFeedBundleIdentifier"] and len(info["SUPublicEDKey"]) == 44
 assert app["sparkleSigningAccount"] == app["bundleID"]
@@ -32,7 +35,7 @@ print("Verified the host metadata, shared ZenKit revision and icon sizes.")
 
 references = root / "Tests" / "References"
 for directory in (references, references / "macos-26", references / "macos-27"):
-    for view in ("primary", "secondary", "system", "panel", "discover", "empty"):
+    for view in ("primary", "app", "system", "panel", "fresh", "empty"):
         for mode in ("light", "dark"):
             image = directory / f"{view}-{mode}.png"
             assert image.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), image

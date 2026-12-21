@@ -32,7 +32,7 @@ flowchart TB
     R --> U["Standalone downloads and Sparkle"]
     R -. release webhook .-> Web["Website links"]
     F -. GitHub OIDC .-> Registry["thezensuite.com/api/plugins"]
-    Registry --> X["Discover and update metadata"]
+    Registry --> X["Catalog and update metadata"]
     F -->|Verified module download| Host
     Org["Encrypted organization secret"] -.-> HD
     Key["Main-only release unlock key"] -.-> HD
@@ -75,19 +75,19 @@ token or changes to standalone release triggers are needed.
   to complete, checks the publication job and matches the public tag to its SHA.
   Rehearsal and PR runs cannot attach files. A manual dispatch on main backfills
   the current stable release. The job never overwrites an asset.
-- The host checks each installed app on startup if automatic updates are on.
-  Discover refreshes https://thezensuite.com/api/plugins on open. Manual update
+- The host checks https://thezensuite.com/api/plugins?names=2 at launch, on wake,
+  when opening Settings and every six hours with a five-minute cooldown. Manual update
   checks force a refresh. The last validated catalog is cached for offline use.
   With no cached catalog the three built-in entries can use GitHub releases.
   Downloads always use locally constructed GitHub URLs. The newest approved
   catalog entry remains available while a new standalone app awaits its plugin.
   Updates take effect on a fresh load. Disabled apps stay off.
 - The macOS host and plugins share a process. A faulty module can affect the
-  whole application. API 1 uses the exact same ZenKit revision and Swift module
-  layout. Review ABI changes together and bump the API and file name for a
+  whole application. API 1 requires compatible ZenKit revisions and the same Swift
+  module layout. Review ABI changes together and bump the API and file name for a
   breaking change. The utility workflow tests the pinned SDK host in isolation
   before upload. New API 1 products require a reviewed registry entry, an icon
-  and a publishing workflow. They can appear in Discover without recompiling
+  and a publishing workflow. They can appear in the app list without recompiling
   the host. New permissions, architectures or ABI revisions need host support.
   The separate registry.yml job announces artifacts after attachment with
   GitHub OIDC. Manual dispatch on main can recover a missed notification.
@@ -98,8 +98,9 @@ SwitchZen and ClipboardZen each use one name for the API 1 plugin, signing
 identifier, catalog entry and installation directory.
 The SDK selects the reviewed module from the tagged ZenApp.json.
 Consumers must update the pinned SDK in their plugin workflows before releasing
-from the renamed repositories. The policy-only ZenKit revision listed in the SDK
-has the same runtime sources and package manifest as the host pin.
+from the renamed repositories. The SDK accepts the two previous reviewed API 1 utility
+pins for the embedded settings change. Keep their module layout compatible.
+Test the previous SDK’s plugins with the new host before publication.
 
 The host requests `/api/plugins?names=2`. The catalog and local cache must use
 the same product name and repository as the signed plugin. Do not reuse a

@@ -6,12 +6,13 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [.library(name: "ZenSuiteModule", targets: ["ZenSuiteModule"])],
     dependencies: [
-        .package(url: "https://github.com/thezensuite/zen-kit.git", revision: "ecd4b0d5fe8db76eda55b4eb88c61ca8e301ee9b"),
+        .package(url: "https://github.com/thezensuite/zen-kit.git", revision: "73570d4e04088d7bbfec53b340a60b8d7061d52c"),
     ],
     targets: [
         .target(name: "ZenSuiteModule", dependencies: [
             .product(name: "ZenModule", package: "zen-kit"),
             .product(name: "ZenUI", package: "zen-kit"),
+            .product(name: "ZenCompatibility", package: "zen-kit"),
             .product(name: "ZenSystem", package: "zen-kit")
         ], path: "Sources", exclude: ["Launcher"]),
         .executableTarget(name: "ZenSuite", dependencies: ["ZenSuiteModule"], path: "Sources/Launcher",
