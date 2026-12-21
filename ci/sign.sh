@@ -47,7 +47,9 @@ if [[ ${1:-host} == plugin ]]; then
     cp "$RUNNER_TEMP/candidate.dylib" "$binary"
     identifier="com.thezensuite.ZenSuite.plugin.$ZEN_PRODUCT.api1.v$ZEN_VERSION"
     codesign --force --options runtime --timestamp --sign "$identity" --identifier "$identifier" "$binary"
-    lipo "$binary" -verify_arch arm64 x86_64
+    for arch in arm64 x86_64; do
+        lipo "$binary" -verify_arch "$arch"
+    done
     codesign --verify --all-architectures --strict "$binary"
     ditto -c -k --keepParent "$binary" "$RUNNER_TEMP/plugin.zip"
     receipt="$RUNNER_TEMP/plugin.plist"

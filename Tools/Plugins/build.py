@@ -120,7 +120,8 @@ import ZenUI
 
 def combine(inputs, output):
     run("lipo", "-create", *inputs, "-output", output)
-    run("lipo", output, "-verify_arch", "arm64", "x86_64")
+    for arch in ("arm64", "x86_64"):
+        run("lipo", output, "-verify_arch", arch)
 
 
 def assemble(stage):
