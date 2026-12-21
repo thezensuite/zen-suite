@@ -8,25 +8,40 @@ import ZenSystem
 // inserted item with no position can land behind BarZen's folded divider.
 enum SuiteIconPosition {
     static let name = "Zen Suite"
-    static let preferred = "NSStatusItem Preferred Position " + name
-    private static let saved = "lastSuiteIconPosition"
+    private static let prefix = "NSStatusItem Preferred Position "
+    static let preferred = prefix + name
 
-    static func remember(in defaults: UserDefaults) {
-        let position = defaults.double(forKey: preferred)
+    private static func savedKey(_ item: String) -> String {
+        item == name ? "lastSuiteIconPosition" : "lastShortcutPosition." + item
+    }
+
+    static func remember(in defaults: UserDefaults, name item: String = name) {
+        let position = defaults.double(forKey: prefix + item)
         if position.isFinite && position > 0 {
-            defaults.set(position, forKey: saved)
+            defaults.set(position, forKey: savedKey(item))
         }
     }
 
-    static func prepare(in defaults: UserDefaults, barActive: Bool) {
-        guard defaults.object(forKey: preferred) == nil else { return }
-        let position = defaults.double(forKey: saved)
-        if position.isFinite && position > 0 {
-            defaults.set(position, forKey: preferred)
+    static func prepare(in defaults: UserDefaults, barActive: Bool, name item: String = name) {
+        let key = prefix + item
+        // AppKit measures from the clock edge. A larger offset than the
+        // divider can put an otherwise visible item thousands of points away.
+        let boundary = defaults.double(forKey: prefix + "Boundary")
+        let limit = barActive && boundary.isFinite && boundary > 0 ? boundary : Double.infinity
+        func usable(_ offset: Double) -> Bool {
+            offset.isFinite && offset > 0 && offset < limit
+        }
+
+        guard !usable(defaults.double(forKey: key)) else { return }
+        let saved = defaults.double(forKey: savedKey(item))
+        if usable(saved) {
+            defaults.set(saved, forKey: key)
         } else if barActive {
-            // Older hosts can have no saved position at all. Start on the
-            // clock side of BarZen's default 240-point shortcut position.
-            defaults.set(200.0, forKey: preferred)
+            // Aim just inside the Suite icon. When both anchors are hidden,
+            // start on the clock side of BarZen's default 240-point position.
+            let suite = defaults.double(forKey: preferred)
+            let anchor = item != name && usable(suite) ? suite : 240
+            defaults.set(max(1, min(anchor, limit) - 40), forKey: key)
         }
     }
 }
@@ -158,6 +173,9 @@ public final class SuiteApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func reconcileIcons() {
+        // SwitchZen can restore its shortcut before BarZen starts.
+        let barActive = suite.active.contains(.bar) ||
+            (suite.added.contains(.bar) && suite.defaults.bool(forKey: Utility.bar.id))
         if suite.hideSuite {
             dismiss()
             if let mainItem {
@@ -166,17 +184,19 @@ public final class SuiteApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.mainItem = nil
             }
         } else if mainItem == nil {
-            SuiteIconPosition.prepare(in: suite.defaults, barActive: suite.active.contains(.bar))
+            SuiteIconPosition.prepare(in: suite.defaults, barActive: barActive)
             mainItem = statusItem(SuiteIconPosition.name, asset: "SuiteTemplate", symbol: "square.grid.2x2.fill")
         }
         suite.updateBarIcon(anchor: mainItem)
         for utility in suite.available where utility != .bar {
             if suite.active.contains(utility) && suite.shortcuts.contains(utility) {
                 if extras[utility] == nil {
+                    SuiteIconPosition.prepare(in: suite.defaults, barActive: barActive, name: utility.rawValue)
                     extras[utility] = statusItem(utility.displayName, asset: utility.displayName + "Template",
                                                   symbol: utility.symbol, autosave: utility.rawValue)
                 }
             } else if let item = extras.removeValue(forKey: utility) {
+                SuiteIconPosition.remember(in: suite.defaults, name: utility.rawValue)
                 NSStatusBar.system.removeStatusItem(item)
             }
         }
