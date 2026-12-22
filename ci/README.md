@@ -2,7 +2,7 @@
 
 ## Release ownership
 
-Four utilities share build and signing jobs with their own plugins. ShelfZen has no plugin.
+Four utilities share build and signing jobs with their own plugins. ShelfZen builds its plugin separately from the signed public tag.
 The host runs in the Zen Suite repository. Solid arrows show execution or
 downloads. Dotted arrows show pinned inputs and notifications.
 
@@ -22,6 +22,16 @@ flowchart TB
       A2 --> F
       R --> F
     end
+    subgraph S["shelf-zen — independent delivery"]
+      SR["Standalone release vX.Y.Z"] --> SB["Build universal module from the same tag"]
+      SB --> SS["Sign and notarize the module"]
+      SS --> SV["Verify on Apple silicon and Intel"]
+      SV --> SF["Attach to the existing release"]
+    end
+    SDK -.-> SB
+    W -.-> SS
+    SF -. GitHub OIDC .-> Registry
+    SR --> U
     subgraph H["zen-suite — independent host release"]
       direction LR
       HP["Host PR"] --> HC["Main macOS checks"]
@@ -114,9 +124,10 @@ digest from another signing identity.
 
 ## SDK maintenance
 
-Pin all four plugin workflows to the same reviewed main commit. LayoutZen is
-a plugin build target and a smoke fixture, not a built-in discovery entry.
-Its publication event can reuse the module verified during rehearsal.
+Pin the four paired workflows to the same reviewed main commit.
+ShelfZen pins a reviewed SDK with the independent plugin workflow.
+ShelfZen and LayoutZen are registry-only entries with offline artwork and smoke fixtures.
+LayoutZen’s publication event can reuse the module verified during rehearsal.
 Confirm the separate plugin run before considering a manual retry. Sign on the utility's protected release runner.
 
 Use the explicit `[sdk only] ` commit title prefix only for SDK maintenance

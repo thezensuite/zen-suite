@@ -30,6 +30,8 @@ extension SuiteApp {
             let catalog = try await source.catalog()
             // Extra SDK smoke targets do not become offline defaults in the app list.
             let supported = Utility.allCases + [
+                Utility(rawValue: "ShelfZen", repo: "shelf-zen", summary: "Collect files.",
+                        action: "Show shelf", symbol: "tray.full.fill", minimumOS: 14),
                 Utility(rawValue: "LayoutZen", repo: "layout-zen", summary: "Arrange windows.",
                         action: "Show layouts", symbol: "rectangle.split.2x1", minimumOS: 14)
             ]

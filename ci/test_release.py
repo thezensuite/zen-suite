@@ -110,7 +110,7 @@ class ReleaseTests(unittest.TestCase):
     def test_plugin_rehearsal_cannot_supply_a_release_id(self):
         import importlib.util
         sha = "a" * 40
-        for slug in ["layout-zen", "switch-zen", "clipboard-zen", "bar-zen"]:
+        for slug in ["layout-zen", "switch-zen", "clipboard-zen", "bar-zen", "shelf-zen"]:
             repo = "thezensuite/" + slug
             layout = slug == "layout-zen"
             env = dict(GITHUB_REPOSITORY=repo, GITHUB_REF="refs/heads/main", GITHUB_REF_PROTECTED="true",
@@ -135,6 +135,32 @@ class ReleaseTests(unittest.TestCase):
                                     (run, dict(display_title="publish · " + sha))]:
                     with patch.dict(obj, change), self.assertRaises(ValueError):
                         check()
+
+    def test_initial_shelf_attachment_is_bound_to_the_verified_release(self):
+        import importlib.util
+        sha = "18688a228499242a03eb485b986c033bd9550ed6"
+        image = dict(name="ShelfZen-0.1.0-arm64.dmg", state="uploaded",
+                     digest="sha256:b046faeff1558e700d1208ef2c6dea0ea4c1d147ffed630d9ad0d336bd7fe228")
+        release = dict(tag_name="v0.1.0", target_commitish=sha, id=488260492, body="## ShelfZen",
+                       assets=[image], draft=False, prerelease=False)
+        with patch.dict(r.os.environ, GITHUB_REPOSITORY="thezensuite/shelf-zen",
+                        GITHUB_REF="refs/heads/main", RUNNER_TEMP=str(self.tmp)):
+            spec = importlib.util.spec_from_file_location("plugin", r.ROOT / "ci/plugin.py")
+            plugin = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(plugin)
+
+            def plan(**kwargs):
+                data = {**release, **kwargs}
+                with patch.object(plugin, "api", side_effect=[data, dict(sha=data["target_commitish"]),
+                                                               dict(status="ahead")]):
+                    return plugin.candidate()[0]
+
+            self.assertEqual(plan()["asset"], "ShelfZen-0.1.0-plugin-v1-arm64.dylib")
+            for change in [dict(id=1), dict(tag_name="v0.1.1"), dict(target_commitish="a"*40),
+                           dict(assets=[]), dict(assets=[dict(image, digest="bad")]), dict(immutable=True),
+                           dict(prerelease=True), dict(draft=True)]:
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    plan(**change)
 
     def test_invalid_paths_and_versions(self):
         for value in ("../1.0.0", "1.0.0-rc", "01.0.0", "1.1000.0"):

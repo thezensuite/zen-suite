@@ -180,7 +180,12 @@ struct AppSettings: View {
         case .switcher: return ZenTabs("Switcher", "Window Filters")
         case .bar: return ZenTabs("Layout")
         case .clipboard: return ZenTabs("Clipboard", "Privacy")
-        default: return app.repo == "layout-zen" ? ZenTabs("Layouts", "Shortcuts") : ZenTabs("Settings")
+        default:
+            switch app.repo {
+            case "layout-zen": return ZenTabs("Layouts", "Shortcuts")
+            case "shelf-zen": return ZenTabs("Shelf")
+            default: return ZenTabs("Settings")
+            }
         }
     }
 

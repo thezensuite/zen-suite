@@ -18,5 +18,10 @@
     "repo": "layout-zen",
     "module": "LayoutZenModule",
     "core": "LayoutZenCore"
+  },
+  "ShelfZen": {
+    "repo": "shelf-zen",
+    "module": "ShelfZenModule",
+    "core": "ShelfZenCore"
   }
 }

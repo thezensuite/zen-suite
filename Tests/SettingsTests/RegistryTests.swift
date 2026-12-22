@@ -30,6 +30,30 @@ final class RegistryTests: XCTestCase {
         XCTAssertThrowsError(try registry([legacy]))
     }
 
+    @MainActor func testShelfIsDiscoverableWithoutAutomaticInstallation() throws {
+        var item = item("ShelfZen", "shelf-zen", version: "0.1.0")
+        item["permissions"] = [String]()
+        item["symbol"] = "tray.full.fill"
+        let catalog = try registry([item])
+        let shelf = try XCTUnwrap(catalog.plugins.first)
+        XCTAssertEqual(shelf.release.identifier, "com.thezensuite.ZenSuite.plugin.ShelfZen.api1.v0.1.0")
+        XCTAssertEqual(shelf.app.id, "com.thezensuite.ShelfZen")
+        XCTAssertTrue(shelf.permissions.isEmpty)
+        let namespace = "test.zen.shelf." + UUID().uuidString
+        let prefs = try XCTUnwrap(UserDefaults(suiteName: namespace))
+        defer { prefs.removePersistentDomain(forName: namespace) }
+        let services = ZenServices(previewLogin: .off, trusted: false, updates: .unavailable)
+        let host = try ZenModuleHost(modules: Suite.modules(), services: services, namespace: namespace)
+        let suite = Suite(host: host, defaults: prefs, systemMajor: 14)
+        XCTAssertFalse(suite.available.contains(shelf.app))
+        try suite.apply(catalog)
+        try suite.apply(catalog)
+        XCTAssertEqual(suite.available.filter { $0 == shelf.app }.count, 1)
+        XCTAssertNil(suite.requirement(for: shelf.app))
+        XCTAssertFalse(suite.added.contains(shelf.app))
+        XCTAssertFalse(suite.active.contains(shelf.app))
+    }
+
     func testSwitchZenUsesOneSignedIdentity() throws {
         let entry = try XCTUnwrap(registry([item("SwitchZen", "switch-zen")]).entry(.switcher))
         XCTAssertEqual(entry.app.id, "com.thezensuite.SwitchZen")
