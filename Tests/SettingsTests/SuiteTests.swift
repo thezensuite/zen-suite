@@ -244,6 +244,32 @@ final class SuiteTests: XCTestCase {
         await suite.shutdown()
     }
 
+    @MainActor func testFirstRunRetriesOnlyConflictedSelection() async throws {
+        let switcher = Probe(), bar = Probe(), clipboard = Probe()
+        let services = ZenServices(previewLogin: .off, trusted: true, updates: .automatic)
+        let owner = try fixture([switcher])
+        owner.add(.switcher)
+        let suite = try fixture([switcher, bar, clipboard], systemMajor: 15, services: services)
+        let model = Onboarding(suite: suite)
+        model.begin()
+        model.choices.barIcon = true
+        for app in SetupApp.allCases { model.choose(app == .switcher || app == .bar) }
+        await model.confirm()
+        XCTAssertEqual(model.page, .failures)
+        XCTAssertEqual(Array(model.failures.keys), [.switcher])
+        XCTAssertEqual(suite.active, [.bar])
+        XCTAssertEqual(suite.shortcuts, [.bar])
+        XCTAssertEqual(owner.active, [.switcher])
+        await owner.shutdown()
+        await model.confirm()
+        XCTAssertEqual(model.page, .done)
+        XCTAssertEqual(suite.active, [.switcher, .bar])
+        XCTAssertEqual(bar.events, ["created", "started"])
+        XCTAssertTrue(clipboard.events.isEmpty)
+        XCTAssertFalse(suite.needsWelcome)
+        await suite.shutdown()
+    }
+
     @MainActor func testInUseIsRecoverableWithoutStoppingTheOwner() async throws {
         let probe = Probe()
         // Avoid any dependency on a real standalone app running on this Mac.

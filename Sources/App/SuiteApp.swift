@@ -52,6 +52,7 @@ public final class SuiteApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var mainItem: NSStatusItem?
     private var extras = [Utility: NSStatusItem]()
     private var window: NSWindow?
+    private var welcome: Onboarding?
     private var panel: ZenPanel?
     private var monitor: Any?
     private var sizing: NSKeyValueObservation?
@@ -129,6 +130,10 @@ public final class SuiteApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         for name in images where NSImage(named: name)?.isValid != true {
             throw ZenModuleError.unavailable(name)
         }
+        let art = SetupArtwork.bundled
+        guard NSImage(contentsOf: art.asset("Zen.webp"))?.isValid == true,
+              SetupApp.allCases.allSatisfy({ FileManager.default.isReadableFile(atPath: art.asset($0.rawValue + ".mp4").path) })
+        else { throw ZenModuleError.unavailable("Welcome artwork") }
         let settings = NSHostingView(rootView: SuiteSettings(suite: suite))
         let panel = NSHostingView(rootView: QuickPanel(suite: suite, open: { _ in }, settings: { _ in }))
         guard settings.fittingSize.height >= 610, panel.fittingSize.width >= 310 else {
@@ -153,10 +158,10 @@ public final class SuiteApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self, selector: #selector(scheduleSpacing), name: NSApplication.didChangeScreenParametersNotification, object: nil)
             suite.start()
             reconcileIcons()
-            let defaults = suite.defaults
-            if !defaults.bool(forKey: "didWelcome") || !suite.errors.isEmpty {
+            if suite.needsWelcome {
+                showWelcome(suite)
+            } else if !suite.errors.isEmpty {
                 show()
-                defaults.set(true, forKey: "didWelcome")
             }
         } catch {
             NSLog("Could not register Zen Suite utilities: %@", String(describing: error))
@@ -230,6 +235,8 @@ public final class SuiteApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if let item = utility.flatMap({ extras[$0] }) ?? mainItem {
                 ZenStatusMenu.present(menu, on: item)
             }
+        } else if welcome != nil {
+            show()
         } else if let utility {
             dismiss()
             suite.present(utility)
@@ -300,11 +307,38 @@ public final class SuiteApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         Task { await suite.checkUpdates() }
     }
 
+    private func showWelcome(_ suite: Suite) {
+        let setup = Onboarding(suite: suite)
+        welcome = setup
+        let intro = ZenSettingsWindow.make(product: "Zen Suite", delegate: self) {
+            WelcomeView(setup) { [weak self] in
+                guard let self, !quitting else { return }
+                let openPanel = setup.page == .done && !suite.active.isEmpty && mainItem != nil
+                window?.close()
+                if openPanel { showPanel() } else { show() }
+            }
+        }
+        intro.title = "Welcome to Zen Suite"
+        intro.titleVisibility = .hidden
+        intro.titlebarAppearsTransparent = true
+        window = intro
+        ZenSettingsWindow.show(intro)
+    }
+
+    public func windowShouldClose(_ sender: NSWindow) -> Bool {
+        sender !== window || welcome?.installing != true
+    }
+
     @objc private func settings() { show() }
 
     private func show(_ page: Destination? = nil) {
         guard !quitting, let suite else { return }
         dismiss()
+        if welcome != nil, let window {
+            if window.isMiniaturized { window.deminiaturize(nil) }
+            ZenSettingsWindow.show(window)
+            return
+        }
         Task { await suite.checkUpdates() }
         suite.destination = page ?? .suite
         if window == nil {
@@ -318,6 +352,10 @@ public final class SuiteApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     public func windowWillClose(_ notification: Notification) {
         if notification.object as? NSWindow === window {
+            if welcome != nil {
+                if !quitting { suite.finishWelcome() }
+                welcome = nil
+            }
             window?.contentViewController = nil
             window = nil
             suite.destination = .suite
