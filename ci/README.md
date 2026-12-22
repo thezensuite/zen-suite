@@ -2,13 +2,13 @@
 
 ## Release ownership
 
-The utility release and plugin lanes run independently. ShelfZen has no plugin.
+The utility release and plugin lanes run independently. ShelfZen uses the same plugin lane as SwitchZen.
 The third runs in the Zen Suite repository. Solid arrows show execution or
 downloads. Dotted arrows show pinned inputs and notifications.
 
 ```mermaid
 flowchart TB
-    subgraph A["switch-zen · bar-zen · clipboard-zen — each owns its release"]
+    subgraph A["switch-zen · bar-zen · clipboard-zen · shelf-zen — each owns its release"]
       direction LR
       PR["Utility PR"] --> CI["App CI and protected main"]
       CI --> D["Rehearse, sign and notarize"]
@@ -108,9 +108,9 @@ digest from another signing identity.
 
 ## SDK maintenance
 
-Pin all four plugin workflows to the same reviewed main commit. LayoutZen is
-a plugin build target and a smoke fixture, not a built-in discovery entry.
-Its publication job requests the plugin after verifying the public release.
+Pin each plugin workflow to a reviewed host SDK revision that supports its module.
+ShelfZen and LayoutZen are registry-only entries with offline artwork and smoke fixtures.
+ShelfZen uses the standard publication trigger. LayoutZen’s publication job requests the plugin after verifying the public release.
 Confirm the separate plugin run before considering a manual retry. Sign on the utility's protected release runner.
 
 Use the explicit `[sdk only] ` commit title prefix only for SDK maintenance

@@ -32,9 +32,18 @@ def candidate():
     require(os.environ["GITHUB_REF"] == "refs/heads/main", "Only main may deliver")
     data = api("releases/latest")
     tag = data["tag_name"]
+    # ShelfZen's first signed DMG predates generated release notes. Bind the
+    # exception to the exact release, source commit and verified image digest.
+    first_shelf = (PRODUCT == "ShelfZen" and tag == "v0.1.0" and data["id"] == 488260492 and
+                   data["target_commitish"] == "18688a228499242a03eb485b986c033bd9550ed6" and
+                   [a.get("digest") for a in data["assets"]
+                    if a["name"] == "ShelfZen-0.1.0-arm64.dmg" and a["state"] == "uploaded"] ==
+                   ["sha256:b046faeff1558e700d1208ef2c6dea0ea4c1d147ffed630d9ad0d336bd7fe228"])
+    signed = (first_shelf if PRODUCT == "ShelfZen" and tag == "v0.1.0" else
+              (data["body"] or "").startswith("Developer ID signed and notarized."))
     require(re.fullmatch(r"v[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}", tag) and
             not data["draft"] and not data["prerelease"] and not data.get("immutable") and
-            data["body"].startswith("Developer ID signed and notarized."), "Expected a stable signed release")
+            signed, "Expected a stable signed release")
     sha = data["target_commitish"]
     require(re.fullmatch("[a-f0-9]{40}", sha) and api("commits/" + tag)["sha"] == sha, "Invalid tag target")
     require(api(f"compare/{sha}...main")["status"] in ["identical", "ahead"], "Release outside main")

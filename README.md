@@ -2,7 +2,8 @@
 
 One macOS menu bar app for [SwitchZen](https://github.com/thezensuite/switch-zen),
 [BarZen](https://github.com/thezensuite/bar-zen),
-[ClipboardZen](https://github.com/thezensuite/clipboard-zen) and [LayoutZen](https://github.com/thezensuite/layout-zen).
+[ClipboardZen](https://github.com/thezensuite/clipboard-zen), [LayoutZen](https://github.com/thezensuite/layout-zen)
+and [ShelfZen](https://github.com/thezensuite/shelf-zen).
 The app loads each utility in the same process using [ZenKit](https://github.com/thezensuite/zen-kit).
 
 <!-- zen-downloads -->
