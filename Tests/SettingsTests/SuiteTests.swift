@@ -17,15 +17,24 @@ private final class Probe: ZenModule {
         XCTAssertTrue(context.storageID.hasSuffix(".modules." + id))
         store = context.defaults
         events.append("created")
-        return Session(probe: self)
+        return Session(probe: self, context: context)
     }
     private final class Session: ZenSession {
         let probe: Probe
-        init(probe: Probe) { self.probe = probe }
+        let context: ZenModuleContext
+        init(probe: Probe, context: ZenModuleContext) {
+            self.probe = probe
+            self.context = context
+        }
         func start() { probe.events.append("started") }
         func stop() async { await Task.yield(); probe.events.append("stopped") }
         func presentFeature() { probe.events.append("presented") }
-        func settingsView() -> AnyView { AnyView(Text("Fixture")) }
+        func settingsView() -> AnyView {
+            context.settings(ZenSettings(tabs: ZenTabs("Feature", "Shortcuts"), services: context.services,
+                                        height: 510) { section in
+                Text(section == .primary ? "Feature settings" : "Shortcut settings")
+            } footer: { Text("Feature footer") })
+        }
     }
 }
 
@@ -74,6 +83,20 @@ final class SuiteTests: XCTestCase {
         XCTAssertGreaterThan(defaults.double(forKey: key), 0)
         XCTAssertLessThan(defaults.double(forKey: key), 240)
         XCTAssertNil(defaults.object(forKey: "NSStatusItem Preferred Position BarZen"))
+    }
+
+    @MainActor func testNotchSpacingRestoresOnlyWhenExpandedButtonsFit() {
+        let area = CGRect(x: 848, y: 0, width: 664, height: 32)
+        func compact(_ x: CGFloat, count: Int, y: CGFloat = 0) -> Bool {
+            let frame = CGRect(x: x, y: y, width: count > 0 ? 26 : 38, height: 37)
+            return MenuBarSpacing.needsCompactSpacing(frames: [frame], safeArea: area, compactCount: count)
+        }
+        XCTAssertTrue(compact(794, count: 0))
+        XCTAssertTrue(compact(831, count: 0))
+        XCTAssertTrue(compact(879, count: 4))
+        XCTAssertFalse(compact(1050, count: 1))
+        XCTAssertFalse(compact(-2410, count: 0))
+        XCTAssertFalse(compact(831, count: 0, y: 982))
     }
 
     @MainActor func testShowIconPlacesShortcutsOnVisibleSideOfBarZen() throws {
@@ -251,13 +274,15 @@ final class SuiteTests: XCTestCase {
         XCTAssertNotNil(suite.host.settingsView(for: probe.id))
         await suite.disable(.switcher)
         suite.present(.switcher)
-        XCTAssertEqual(suite.destination, .suite)
+        XCTAssertEqual(suite.destination, .app(.switcher))
         XCTAssertNil(suite.host.settingsView(for: probe.id))
         XCTAssertFalse(suite.defaults.bool(forKey: Utility.switcher.id))
         XCTAssertEqual(probe.events, ["created", "started", "presented", "stopped"])
         suite.shortcuts.insert(.switcher)
         suite.hideSuite = true
         suite.enable(.switcher)
+        XCTAssertEqual(suite.destination, .app(.switcher))
+        XCTAssertNotNil(suite.host.settingsView(for: probe.id))
         await suite.shutdown()
         suite.enable(.switcher)
         XCTAssertTrue(suite.active.isEmpty)
@@ -630,6 +655,70 @@ final class SuiteTests: XCTestCase {
         await suite.shutdown()
     }
 
+    @MainActor func testEmbeddedSystemControlsAndUpdateStates() async throws {
+        let (suite, _) = try updateFixture()
+        let registered = try registerSettingsIcons()
+        defer { for image in registered { image.setName(nil) } }
+        let app = Utility.switcher
+        suite.destination = .app(app)
+        @MainActor func render(_ name: String, _ section: ZenSection, dark: Bool) throws -> Data {
+            let page = AppSettings(suite: suite, app: app, section: section).frame(width: 580, height: 628)
+            let data = try ZenSnapshot.render(page, dark: dark)
+            let image = try XCTUnwrap(NSBitmapImageRep(data: data))
+            XCTAssertEqual(image.pixelsWide, 1160)
+            XCTAssertEqual(image.pixelsHigh, 1256)
+            if let path = ProcessInfo.processInfo.environment["ZEN_SNAPSHOT_OUTPUT"] {
+                let root = URL(fileURLWithPath: path)
+                try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+                let file = "plugin-" + name + (dark ? "-dark.png" : "-light.png")
+                try data.write(to: root.appendingPathComponent(file))
+            }
+            return data
+        }
+
+        // Compare the update controls themselves. Most of the page is empty space.
+        func topControls(_ data: Data) throws -> Data {
+            let image = try XCTUnwrap(NSBitmapImageRep(data: data)?.cgImage)
+            let crop = try XCTUnwrap(image.cropping(to: CGRect(x: 0, y: 0, width: image.width, height: 340)))
+            return try XCTUnwrap(NSBitmapImageRep(cgImage: crop).representation(using: .png, properties: [:]))
+        }
+        for dark in [false, true] {
+            let primary = try render("feature", .primary, dark: dark)
+            let system = try render("system", .system, dark: dark)
+            let featureControls = try topControls(primary)
+            let updateControls = try topControls(system)
+            XCTAssertThrowsError(try ZenSnapshot.compare(featureControls, to: updateControls))
+            suite.setMenuIcon(true, for: app)
+            XCTAssertTrue(suite.menuIconEnabled(app))
+            let changed = try render("system-icon-on", .system, dark: dark)
+            XCTAssertEqual(system, changed, "Menu bar visibility belongs to the overview")
+            suite.setMenuIcon(false, for: app)
+        }
+        await suite.checkUpdates(manual: true, only: app)
+        XCTAssertEqual(Set(suite.candidates.keys), [app])
+        for dark in [false, true] {
+            _ = try render("badge", .primary, dark: dark)
+            _ = try render("available", .system, dark: dark)
+        }
+        await suite.downloadUpdates(only: app)
+        XCTAssertEqual(suite.ready, [app])
+        for dark in [false, true] { _ = try render("restart", .system, dark: dark) }
+        await suite.disable(app)
+        let stopped = suite.active
+        XCTAssertFalse(stopped.contains(app))
+        for dark in [false, true] {
+            let off = try render("off", .primary, dark: dark)
+            let updates = try render("off-system", .system, dark: dark)
+            XCTAssertNotEqual(off, updates)
+        }
+        XCTAssertEqual(suite.active, stopped)
+        XCTAssertEqual(suite.destination, .app(app))
+        suite.retry(app)
+        XCTAssertTrue(suite.active.contains(app))
+        XCTAssertEqual(suite.destination, .app(app))
+        await suite.shutdown()
+    }
+
     @MainActor func testUpdateFooterPreviews() async throws {
         let (suite, base) = try updateFixture()
         let registered = try registerSettingsIcons()
@@ -695,7 +784,17 @@ final class SuiteTests: XCTestCase {
         let record = ProcessInfo.processInfo.environment["ZEN_RECORD_SNAPSHOTS"] == "1"
 
         @MainActor func verify<V: View>(_ view: V, _ name: String) throws {
-            try ZenSnapshot.verify(view, name: name, directory: dir, record: record)
+            do {
+                try ZenSnapshot.verify(view, name: name, directory: dir, record: record)
+            } catch {
+                // A light mismatch stops verification before the dark render. Keep
+                // both for CI review without updating the reference or masking failure.
+                if let path = ProcessInfo.processInfo.environment["ZEN_SNAPSHOT_OUTPUT"], !path.isEmpty {
+                    let file = URL(fileURLWithPath: path).appendingPathComponent(name + "-dark.png")
+                    try? ZenSnapshot.render(view, dark: true).write(to: file, options: .atomic)
+                }
+                throw error
+            }
         }
         suite.enable(.switcher)
         suite.setMenuIcon(true, for: .switcher)
