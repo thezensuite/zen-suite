@@ -229,4 +229,5 @@ class Handoff(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    # Keep expected failure fixtures from emitting live Actions annotations.
+    unittest.main(buffer=True)
