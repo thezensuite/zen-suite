@@ -22,6 +22,7 @@ install -m 0644 NOTICE "$app/Contents/Resources/NOTICE.txt"
 res="$app/Contents/Resources"
 cp Resources/SuiteTemplate*.png "$res/"
 cp Resources/Utilities/* "$res/"
+cp -R Resources/Onboarding "$res/"
 for s in 16 32 128 256 512; do
     sips -z "$s" "$s" Resources/AppIcon.png --out "$stage/AppIcon.iconset/icon_${s}x${s}.png" >/dev/null
     sips -z "$((s*2))" "$((s*2))" Resources/AppIcon.png --out "$stage/AppIcon.iconset/icon_${s}x${s}@2x.png" >/dev/null

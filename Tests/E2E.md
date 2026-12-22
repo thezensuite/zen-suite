@@ -5,11 +5,11 @@ Record the build SHA, macOS version, architecture, display arrangement, initial 
 Do not use personal clipboard history, grant access on another account or capture unrelated windows.
 
 Run Smoke with ZS-01 through ZS-03 or Full with all cases. For an individual case, start from a fresh preview
-with all utilities off unless the case specifies otherwise. Run `open "dist/Zen Suite.app"` to launch or reopen.
+with all utilities off unless the case specifies otherwise. Choose **Set Up Later** for cases that start in Settings. Run `open "dist/Zen Suite.app"` to launch or reopen.
 
 | ID | Procedure | Expected result |
 | --- | --- | --- |
-| ZS-01 | Launch fresh. Close Settings, click the Zen Suite icon, press Escape and right-click the Zen Suite icon. | Zen Suite shows the full catalog, no Dock tile, no utilities or recording enabled. The empty Zen Suite menu offers Manage Apps… and no switches. The panel dismisses. The menu offers Settings and Quit. |
+| ZS-01 | Launch fresh. Choose Set Up Later. Close Settings, click the Zen Suite icon, press Escape and right-click the Zen Suite icon. | Zen Suite shows the full catalog, no Dock tile, no utilities or recording enabled. The empty Zen Suite menu offers Manage Apps… and no switches. The panel dismisses. The menu offers Settings and Quit. |
 | ZS-02 | Start standalone SwitchZen first. Turn on SwitchZen in the app list. Quit the standalone and retry. Then disable the module. | The first attempt explains the conflict and leaves the owner intact. Retry works. The module stops and releases its shortcut. |
 | ZS-03 | Add SwitchZen. Show its shortcut and hide the Zen Suite icon. Reopen from Finder, show the Zen Suite icon and relaunch. | Only selected icons appear. Settings remains reachable. The enabled utility and icon preferences survive a restart. |
 | ZS-04 | With SwitchZen and ClipboardZen added and Accessibility denied, try window switching and direct paste with synthetic content. Review the permission notice below the menu bar preview. | No unauthorized input. Settings remains usable, with an access control. Retry on the authorized test account and check focus with two test windows. |
@@ -29,6 +29,10 @@ with all utilities off unless the case specifies otherwise. Run `open "dist/Zen 
 | ZS-14 | With all four plugins installed, relaunch offline and open the Zen Suite panel twice. Inspect the sidebar and menu bar preview with the LayoutZen shortcut enabled. | LayoutZen shows its own icon on the first frame alongside the other three apps, with no placeholder or network delay. The shortcut uses its own template. |
 | ZS-15 | Visit SwitchZen, BarZen, ClipboardZen and LayoutZen. Change Show Icon on the overview. Open a feature tab and turn the app off from the panel. Use Enable on the same tab. Open System, change Automatic Updates, check for updates and cancel removal. | Tabs come first, without a second app title, activation switch or menu icon control. Enable appears only while off and restores the selected feature tab. System remains available while off. The shortcut preference persists. No other app changes. |
 | ZS-16 | With automatic updates off, open a feature tab, stage a new test release and check for updates. Interrupt its download, retry and confirm the restart prompt lists the ready apps. | The dot appears on an unselected System tab. The version row offers Update, Retry or Restart as appropriate. Feature controls and their footer return on leaving System. No standalone login, Sparkle or Quit controls appear. |
+| ZS-17 | On a fresh account, preview both scenes for each app, pause and replay. Select just ShelfZen, hide file names, review and finish. Reopen and drag a sample file. | Only ShelfZen starts, file names stay hidden and no Accessibility prompt or second welcome appears. |
+| ZS-18 | Choose BarZen on a supported Mac, LayoutZen and ClipboardZen. Leave history off. Defer Accessibility. | Only ClipboardZen starts. Recording is off. The completion screen explains which apps to turn on later. |
+| ZS-19 | Enable Reduce Motion on the test account. Review both stills. Pick SwitchZen and ClipboardZen, opt in to seven days of history and open System Settings. Grant Accessibility and return. | Stills do not autoplay. Access updates on return. After confirmation both apps start, only new test copies appear and settings reflect the choices. |
+| ZS-20 | Start standalone SwitchZen. Choose it and ShelfZen. Finish, quit the standalone and retry. | ShelfZen stays active while SwitchZen retries. Only one switcher starts. |
 
 After each case restore icon visibility, turn off recording, disable utilities, restore the original test permission state and quit.
 Record pass or failure and any regression against the lifecycle and snapshot tests. Save only synthetic evidence.

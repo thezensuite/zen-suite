@@ -296,6 +296,8 @@ final class PluginSlot: ZenModule {
     private(set) var version: String?
     private var mapped: UnsafeMutableRawPointer?
 
+    var prepareSession: ((UserDefaults) -> Void)?
+
     init(_ utility: Utility) { self.utility = utility }
 
     func open(_ url: URL, version: String) throws {
@@ -318,6 +320,7 @@ final class PluginSlot: ZenModule {
     func makeSession(in context: ZenModuleContext) -> any ZenSession {
         // Suite.enable loads and verifies the descriptor before entering ZenModuleHost.
         guard let loaded else { preconditionFailure("No verified plugin") }
+        prepareSession?(context.defaults)
         return loaded.makeSession(in: context)
     }
 }

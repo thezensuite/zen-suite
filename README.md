@@ -12,6 +12,17 @@ The app loads each utility in the same process using [ZenKit](https://github.com
 
 ## Getting started
 
+On first launch, watch two short examples for each app and choose **Turn On** or **Not Now**.
+Select a progress bar to revisit a scene. Click the preview to pause or replay it.
+With Reduce Motion on, use the bars to switch between stills. The examples run locally with sample data.
+Choose **Set Up Later** to go straight to Settings. Existing installations keep their choices.
+
+Review your choices before downloading. If you defer Accessibility, enable LayoutZen and BarZen
+later in Settings. SwitchZen can still switch apps and ClipboardZen can copy for manual paste.
+If a download or activation fails, **Retry** only retries the affected apps.
+
+### Managing apps after setup
+
 1. Select **Zen Suite** at the top of the sidebar to browse every available app. A cloud marks apps that will download on first use.
 2. Quit the corresponding standalone app, then turn on the switch to download, verify and start the plugin. Turning it off stops the plugin and keeps its preferences and data.
 3. Select **Show Icon** for an enabled app to show its shortcut. The preview reflects your selections. Click an app icon in the preview to hide it again. macOS controls the actual icon order and positioning.
@@ -47,10 +58,10 @@ Zen Suite checks for updates to installed apps at launch, every six hours, when 
 ## Privacy and permissions
 
 Zen Suite has its own bundle ID, preferences and clipboard storage. It does not import standalone history or permission grants.
-Clipboard recording requires a separate opt-in inside ClipboardZen. Turning it off in ClipboardZen prevents recording when you add the app again.
+Clipboard recording requires a separate opt-in during setup or inside ClipboardZen. Turning it off in ClipboardZen prevents recording when you add the app again.
 Use **Open System Settings…** below the menu bar preview to allow window control, menu bar management and direct paste. The app list describes which features need access. Review the grant under **General**.
 If access is denied, you can still use Settings and disable individual utilities.
-Zen Suite does not register a login item on first launch.
+Launch at login stays off unless you turn it on.
 
 ## Build a local preview
 

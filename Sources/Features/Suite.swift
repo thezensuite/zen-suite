@@ -316,14 +316,55 @@ final class Suite: ObservableObject {
         Task { await install(utility) }
     }
 
-    private func install(_ app: Utility) async {
+    var needsWelcome: Bool {
+        !defaults.bool(forKey: "didWelcome") && defaults.object(forKey: "myApps") == nil && added.isEmpty
+    }
+
+    func finishWelcome() { defaults.set(true, forKey: "didWelcome") }
+
+    private func setupUtility(_ item: SetupApp) -> Utility? {
+        available.first { SetupApp(utility: $0) == item }
+    }
+
+    func setupRequirement(_ item: SetupApp) -> String? {
+        if let app = setupUtility(item) { return requirement(for: app) }
+        if item == .bar, let reason = requirement(for: .bar) { return reason }
+        return registry == nil ? nil : "Unavailable on this Mac"
+    }
+
+    func startFromSetup(_ item: SetupApp, choices: SetupChoices) async -> String? {
+        if store?.source.usesRegistry == true && registry == nil { return PluginError.failed.localizedDescription }
+        guard !closing, !Task.isCancelled, let app = setupUtility(item),
+              setupRequirement(item) == nil, canEnable(app) else {
+            return setupRequirement(item) ?? "Couldn’t find this app. Check your connection and retry."
+        }
+        if active.contains(app) { return nil }
+        if store != nil, !hasInstalledVersion(app) {
+            busy.insert(app)
+            await install(app, start: false)
+            guard !closing, !Task.isCancelled, hasInstalledVersion(app) else {
+                return errors[app] ?? setupRequirement(item) ?? PluginError.failed.localizedDescription
+            }
+        }
+        host.services.refresh()
+        guard !item.requiresAccess || host.services.trusted else { return "Allow Accessibility and retry." }
+        let plugin = slot(app)
+        plugin?.prepareSession = { choices.apply(item, to: $0) }
+        defer { plugin?.prepareSession = nil }
+        if added.contains(app) { enable(app) } else { register(app) }
+        if !active.contains(app) { return errors[app] ?? PluginError.failed.localizedDescription }
+        if app == .bar { setMenuIcon(choices.barIcon, for: app) }
+        return nil
+    }
+
+    private func install(_ app: Utility, start: Bool = true) async {
         defer { busy.remove(app) }
         guard let store else { return }
         do {
             if systemMajor < app.minimumOS {
                 throw PluginError.unsupported(app.minimumOS)
             }
-            await refreshRegistry()
+            if start { await refreshRegistry() }
             // Keep installed plugins manageable after an OS upgrade, but never
             // begin a new download if refreshed requirements rule it out.
             guard added.contains(app) || requirement(for: app) == nil else { return }
@@ -331,6 +372,7 @@ final class Suite: ObservableObject {
             let data = try await store.source.download(entry, for: app)
             guard !closing else { return }
             try store.install(data, release: entry, for: app)
+            guard start else { return }
             if added.contains(app) { enable(app) } else { register(app) }
         } catch {
             errors[app] = ((error as? PluginError) ?? .failed).localizedDescription
