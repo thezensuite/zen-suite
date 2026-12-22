@@ -110,7 +110,7 @@ struct UpdateFooter: View {
             } else {
                 if !available.isEmpty {
                     let retry = !suite.failedDownloads.isEmpty
-                    let label = available.count == 1 ? "Update App" : "Update All (\(available.count))"
+                    let label = available.count == 1 ? "Update \(available[0].displayName)" : "Update All (\(available.count))"
                     action(retry ? "Retry Update" : label,
                            symbol: retry ? "exclamationmark.circle" : "arrow.down.circle",
                            apps: available) {

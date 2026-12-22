@@ -60,7 +60,9 @@ class Build:
             raise ValueError("Invalid plugin version")
         # Keep reviewed API 1 consumers compatible with the host-only settings change.
         pins = {PINS["zen-kit"]}
-        if PINS["zen-kit"] == "73570d4e04088d7bbfec53b340a60b8d7061d52c":
+        if PINS["zen-kit"] == "1666a1c50b35fabacd91a7dcedcf944971f43e83":
+            pins.add("cb1e3490914f5174939da0c586ea0eb300760db6")
+            pins.add("73570d4e04088d7bbfec53b340a60b8d7061d52c")
             pins.add("ecd4b0d5fe8db76eda55b4eb88c61ca8e301ee9b")
             pins.add("fd52792a31838da902a72d7221cbe4215254e839")
         lock = json.loads((checkout / "Package.resolved").read_text())
