@@ -193,6 +193,18 @@ class Handoff(unittest.TestCase):
                     self.pair.before_sign(self.tmp, lambda path: page)
                     self.assertFalse(plugin.exists())
 
+    def test_plugin_resolves_in_a_private_cache_before_building(self):
+        with patch.dict(os.environ, RUNNER_TEMP=str(self.tmp)), \
+                patch.object(self.pair.sp, "check_output", return_value=SHA), \
+                patch.object(self.pair.sp, "run") as command:
+            self.pair.build()
+        calls = [args.args[0] for args in command.call_args_list]
+        resolve = ("swift", "package", "--cache-path", self.tmp / "swiftpm-cache", "resolve")
+        index = calls.index(resolve)
+        self.assertEqual(command.call_args_list[index].kwargs["cwd"], self.tmp / "sdk")
+        self.assertEqual(calls[index + 1], ("git", "diff", "--exit-code", "--", "Package.resolved"))
+        self.assertEqual(calls[index + 2], ("./build.sh",))
+
     def test_plugin_failure_preserves_app_and_app_failure_propagates(self):
         with patch.dict(os.environ, GITHUB_RUN_ATTEMPT="1", GH_TOKEN="sentinel"), \
                 patch.object(self.pair.sp, "Popen") as start:
