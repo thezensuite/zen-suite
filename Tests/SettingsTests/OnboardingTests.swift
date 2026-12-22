@@ -23,6 +23,26 @@ final class OnboardingTests: XCTestCase {
         return Onboarding(suite: Suite(host: host, defaults: storage, store: store, systemMajor: os))
     }
 
+    @MainActor func testOfflineOrderMatchesPublishedCatalogInBothDirections() async throws {
+        let model = try make()
+        let expected: [SetupApp] = [.switcher, .bar, .clipboard, .layout, .shelf]
+        model.begin()
+        XCTAssertEqual(model.steps, expected)
+        for app in expected {
+            XCTAssertEqual(model.page, .app(app))
+            model.choose(true)
+        }
+        XCTAssertEqual(model.page, .review)
+        XCTAssertEqual(model.ordered, expected)
+        XCTAssertEqual(model.accessApps, [.switcher, .bar, .layout])
+        for app in expected.reversed() {
+            model.back()
+            XCTAssertEqual(model.page, .app(app))
+        }
+        model.back()
+        XCTAssertEqual(model.page, .welcome)
+    }
+
     @MainActor func testWelcomeNeverInterruptsExistingUsers() async throws {
         for saved: [String: Any] in [["didWelcome": true], ["myApps": [String]()],
                                       [Utility.switcher.id: false], ["com.thezensuite.CmdVZen": true]] {
@@ -46,7 +66,7 @@ final class OnboardingTests: XCTestCase {
         model.begin()
         model.choose(true)
         model.back()
-        XCTAssertEqual(model.page, .app(.shelf))
+        XCTAssertEqual(model.page, .app(.switcher))
         for app in SetupApp.allCases { model.choose(app == .clipboard) }
         XCTAssertEqual(model.ordered, [.clipboard])
         XCTAssertTrue(model.accessApps.isEmpty)

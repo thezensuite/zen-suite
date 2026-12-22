@@ -323,7 +323,7 @@ final class Suite: ObservableObject {
     func finishWelcome() { defaults.set(true, forKey: "didWelcome") }
 
     private func setupUtility(_ item: SetupApp) -> Utility? {
-        available.first { $0.rawValue == item.rawValue && $0.repo == item.repo }
+        available.first { SetupApp(utility: $0) == item }
     }
 
     func setupRequirement(_ item: SetupApp) -> String? {

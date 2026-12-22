@@ -4,11 +4,17 @@ import ZenSystem
 // The tour is bundled for offline use. The verified catalog, not this list,
 // determines which plugins may be installed on this Mac.
 enum SetupApp: String, CaseIterable, Identifiable {
-    case shelf = "ShelfZen", switcher = "SwitchZen", layout = "LayoutZen"
-    case bar = "BarZen", clipboard = "ClipboardZen"
+    // Fallback order before the first registry response.
+    case switcher = "SwitchZen", bar = "BarZen", clipboard = "ClipboardZen"
+    case layout = "LayoutZen", shelf = "ShelfZen"
 
     var id: String { rawValue }
     var repo: String { rawValue.dropLast(3).lowercased() + "-zen" }
+
+    init?(utility: Utility) {
+        guard let app = Self(rawValue: utility.rawValue), app.repo == utility.repo else { return nil }
+        self = app
+    }
 
     var title: String {
         switch self {
@@ -96,7 +102,8 @@ final class Onboarding: ObservableObject {
     var editing: Bool { original != nil }
     private(set) var failures = [SetupApp: String]()
     private(set) var deferred = Set<SetupApp>()
-    var ordered: [SetupApp] { SetupApp.allCases.filter(selected.contains) }
+    private(set) var steps = SetupApp.allCases
+    var ordered: [SetupApp] { steps.filter(selected.contains) }
     var accessApps: [SetupApp] {
         ordered.filter { $0.requiresAccess || $0 == .switcher || ($0 == .clipboard && choices.history) }
     }
@@ -120,7 +127,14 @@ final class Onboarding: ObservableObject {
         updates = suite.checksForHostUpdates
     }
 
-    func begin() { page = .app(.shelf) }
+    func begin() {
+        guard page == .welcome else { return }
+        // Freeze the Settings order for this walkthrough. A refresh must not
+        // skip a page or change progress while the user is making choices.
+        let catalog = suite.available.compactMap(SetupApp.init(utility:))
+        steps = catalog + SetupApp.allCases.filter { !catalog.contains($0) }
+        page = steps.first.map(Page.app) ?? .review
+    }
 
     func edit(_ app: SetupApp) {
         original = choices
@@ -131,7 +145,7 @@ final class Onboarding: ObservableObject {
         guard case .app(let app) = page else { return }
         if enabled && suite.setupRequirement(app) == nil { selected.insert(app) }
         else { selected.remove(app) }
-        if !editing, let next = SetupApp.allCases.drop(while: { $0 != app }).dropFirst().first {
+        if !editing, let next = steps.drop(while: { $0 != app }).dropFirst().first {
             page = .app(next)
         } else {
             original = nil
@@ -143,8 +157,8 @@ final class Onboarding: ObservableObject {
         switch page {
         case .app(let app):
             if let original { choices = original; self.original = nil; page = .review }
-            else { page = SetupApp.allCases.prefix(while: { $0 != app }).last.map(Page.app) ?? .welcome }
-        case .review: page = .app(.clipboard)
+            else { page = steps.prefix(while: { $0 != app }).last.map(Page.app) ?? .welcome }
+        case .review: page = steps.last.map(Page.app) ?? .welcome
         case .access: page = .review
         default: break
         }

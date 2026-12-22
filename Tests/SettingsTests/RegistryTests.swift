@@ -30,6 +30,35 @@ final class RegistryTests: XCTestCase {
         XCTAssertThrowsError(try registry([legacy]))
     }
 
+    @MainActor func testWelcomeUsesSettingsOrderAndIgnoresMidTourReordering() async throws {
+        let namespace = "test.zen.order." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: namespace))
+        defer { defaults.removePersistentDomain(forName: namespace) }
+        let services = ZenServices(previewLogin: .off, trusted: false, updates: .unavailable)
+        let host = try ZenModuleHost(modules: Suite.modules(), services: services, namespace: namespace)
+        let suite = Suite(host: host, defaults: defaults, systemMajor: 15)
+        let model = Onboarding(suite: suite)
+        let order: [SetupApp] = [.layout, .shelf, .switcher, .clipboard, .bar]
+        let entries = order.map { item($0.rawValue, $0.repo) }
+        try suite.apply(registry([item()] + entries))
+        model.begin()
+        XCTAssertEqual(model.steps, order)
+        XCTAssertEqual(model.page, .app(.layout))
+        model.choose(true)
+        try suite.apply(registry(Array(entries.reversed())))
+        for app in order.dropFirst() {
+            XCTAssertEqual(model.page, .app(app))
+            model.choose(true)
+        }
+        XCTAssertEqual(model.ordered, order)
+        XCTAssertEqual(model.accessApps, [.layout, .switcher, .bar])
+        model.back()
+        XCTAssertEqual(model.page, .app(.bar))
+        let next = Onboarding(suite: suite)
+        next.begin()
+        XCTAssertEqual(next.steps, Array(order.reversed()))
+    }
+
     @MainActor func testShelfIsDiscoverableWithoutAutomaticInstallation() throws {
         var item = item("ShelfZen", "shelf-zen", version: "0.1.0")
         item["permissions"] = [String]()

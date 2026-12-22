@@ -66,7 +66,7 @@ struct WelcomeView: View {
                 }
                 artwork.mascot.resizable().scaledToFit().frame(width: 184, height: 184)
                     .shadow(color: .indigo.opacity(0.13), radius: 15, y: 12)
-                ForEach(SetupApp.allCases, id: \.self) { app in
+                ForEach(model.steps, id: \.self) { app in
                     let point = orbit(app)
                     icon(app, 54).rotationEffect(.degrees(point.x > 0 ? 8 : -8))
                         .shadow(color: .black.opacity(0.15), radius: 5, y: 4)
@@ -108,8 +108,8 @@ struct WelcomeView: View {
         .padding(.top, 12)
         .frame(width: 532)
         .overlay(alignment: .topTrailing) {
-            if !model.editing, let index = SetupApp.allCases.firstIndex(of: app) {
-                Text("\(index + 1) of \(SetupApp.allCases.count)").foregroundStyle(.secondary)
+            if !model.editing, let index = model.steps.firstIndex(of: app) {
+                Text("\(index + 1) of \(model.steps.count)").foregroundStyle(.secondary)
                     .font(.callout).offset(x: 96, y: 12)
             }
         }
@@ -175,14 +175,14 @@ struct WelcomeView: View {
             title("Ready to set up your Mac?")
             Text("You can change these choices later in Settings.").foregroundStyle(.secondary)
             VStack(spacing: 0) {
-                ForEach(SetupApp.allCases) { app in
+                ForEach(model.steps) { app in
                     let selected = model.selected.contains(app)
                     HStack {
                         row(app, suite.setupRequirement(app) ?? (selected ? model.choices.summary(app) : "Off"))
                         Button(selected ? "Edit" : "Set Up") { model.edit(app) }
                             .buttonStyle(.link).disabled(suite.setupRequirement(app) != nil && !selected)
                     }
-                    if app != .clipboard { Divider() }
+                    if app != model.steps.last { Divider() }
                 }
             }.padding(.horizontal, 15).background(.background, in: RoundedRectangle(cornerRadius: 12))
             VStack(spacing: 0) {
