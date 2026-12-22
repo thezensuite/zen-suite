@@ -36,11 +36,13 @@ jobs:
           git diff --exit-code -- Package.resolved
           python3 -B Tools/verify.py
           python3 -B ci/test_release.py
+          python3 -B ci/test_plugin_parallel.py
           python3 -B ci/test_apple.py
-          for script in ci/*.sh; do bash -n "$script"; done
+          for script in ci/*.sh Tools/Plugins/sign-plugin.sh; do bash -n "$script"; done
       - run: swift test -j 4
       - run: swift test -j 4 -c release
-      - run: ./build.sh
+      - name: Trace the development package build
+        run: bash -x ./build.sh
       - run: ./Tools/check-package.sh
       - name: Save synthetic UI renders for review
         if: always()

@@ -2,21 +2,25 @@
 
 ## Release ownership
 
-The utility release and plugin lanes run independently. ShelfZen has no plugin.
-The third runs in the Zen Suite repository. Solid arrows show execution or
+Four utilities share build and signing jobs with their own plugins. ShelfZen has no plugin.
+The host runs in the Zen Suite repository. Solid arrows show execution or
 downloads. Dotted arrows show pinned inputs and notifications.
 
 ```mermaid
 flowchart TB
-    subgraph A["switch-zen · bar-zen · clipboard-zen — each owns its release"]
+    subgraph A["switch-zen · bar-zen · clipboard-zen · layout-zen — per release"]
       direction LR
       PR["Utility PR"] --> CI["App CI and protected main"]
-      CI --> D["Rehearse, sign and notarize"]
-      D -->|Manual approval| P["Promote verified DMG and feeds"]
+      CI --> B["Mac 1 · build app and plugin concurrently"]
+      B --> D["Mac 2 · sign and notarize both"]
+      D -->|Approval| P["Linux · promote DMG and feeds"]
       P --> R["Standalone release vX.Y.Z"]
-      P -. successful workflow_run .-> B["Build plugin from vX.Y.Z"]
-      B --> S["Sign, notarize, verify load"]
-      S --> F["Attach universal API 1 dylib to vX.Y.Z"]
+      D --> V["Linux · verify manifest and isolate plugin"]
+      V --> A1["Mac 3 · Apple silicon load"]
+      V --> A2["Mac 4 · Intel load"]
+      A1 --> F["Linux · attach exact verified module"]
+      A2 --> F
+      R --> F
     end
     subgraph H["zen-suite — independent host release"]
       direction LR
@@ -71,10 +75,12 @@ token or changes to standalone release triggers are needed.
   the plan and archive digest, compares uploaded draft bytes and promotes
   the same files without another build or Apple submission. A previously published SHA
   is a no-op. Build numbers sort by major, minor and patch.
-- In each utility, **Zen Suite plugin** listens for its original build workflow
-  to complete, checks the publication job and matches the public tag to its SHA.
-  Rehearsal and PR runs cannot attach files. A manual dispatch on main backfills
-  the current stable release. The job never overwrites an asset.
+- Each plugin uses the standalone version calculator and shares the app
+  rehearsal. The signed module stays outside the standalone DMG and feeds.
+  The producer never creates a release or updates Sparkle. Both native
+  loader checks must pass before the exact signed bytes can be attached.
+  A separate publication event can reuse that artifact. Only an explicitly
+  requested backfill may rebuild a missing public plugin.
 - The host checks https://thezensuite.com/api/plugins?names=2 at launch, on wake,
   when opening Settings and every six hours with a five-minute cooldown. Manual update
   checks force a refresh. The last validated catalog is cached for offline use.
@@ -110,7 +116,7 @@ digest from another signing identity.
 
 Pin all four plugin workflows to the same reviewed main commit. LayoutZen is
 a plugin build target and a smoke fixture, not a built-in discovery entry.
-Its publication job requests the plugin after verifying the public release.
+Its publication event can reuse the module verified during rehearsal.
 Confirm the separate plugin run before considering a manual retry. Sign on the utility's protected release runner.
 
 Use the explicit `[sdk only] ` commit title prefix only for SDK maintenance
@@ -131,3 +137,42 @@ The SDK checks the signing job and unexpired artifact, uses the reserved
 test version `0.0.0` and returns no release ID. Signing and notarization
 run in the existing protected environment. Both native loaders must pass.
 The attach job stays skipped, and no catalog announcement is sent.
+
+
+## Four-Mac utility delivery
+
+The normal path reuses all five PR checks only for a matching Git tree on
+protected main. Missing or stale evidence triggers the full test matrix.
+These checks are separate from the four delivery jobs.
+
+1. One Mac builds the app and API 1 plugin concurrently in separate directories
+   from the same commit and planned version. It fetches the pinned public SDK
+   without credentials. One candidate archive carries both files.
+2. A fresh Mac verifies the archive, removes the module from the disk image
+   input and opens the release keychain once. Apple submissions can overlap.
+   Only the standalone update step receives Sparkle credentials. The verified
+   manifest covers the app files and any accepted module. App promotion checks
+   the entire manifest but uploads only the original standalone files.
+3. After rehearsal, a read-only Linux job checks the manifest and stages the
+   signed module by artifact ID. Two independent Macs load those exact bytes
+   with a clean host, one on Apple silicon and one on Intel. Neither receives
+   release credentials. The app can be promoted while these checks run.
+
+Plugin build or notarization failure leaves an app-only candidate. An invalid
+archive or changed manifest stops promotion. The shared jobs wait for both
+tasks, so a slow submission can delay a rehearsal. A runner failure affects
+both tasks on that runner. Repeated rehearsals of the same SHA skip automatic
+plugin submission. Inspect the original run before recovery.
+
+Keep the utility copies of `Tools/Plugins/paired.py`, `sign-plugin.sh` and
+`parallel.py` byte-identical in each app's `ci/` directory. The planner is
+named `ci/plugin_parallel.py` there. Run `python3 -B ci/test_plugin_parallel.py`
+before synchronization. Keep the same approved SDK SHA in the build helper,
+PR checks and plugin workflow. Manual rehearsal and explicit backfill retain
+the standalone plugin builder and signer.
+
+A single queue serializes plugin events per repository. If verification
+finishes first, publication selects the exact run ID, artifact ID, commit,
+version and digest after both native checks. If publication finishes first,
+the verifier checks the completed publication and live tag before attachment.
+Never replace an asset or repeat a signing job to retry an upload.
