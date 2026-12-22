@@ -141,16 +141,6 @@ struct AppSettings: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                UtilityIcon(utility: app).frame(width: 40, height: 40).accessibilityHidden(true)
-                Text(app.displayName).font(.title2.bold()).lineLimit(1)
-                Spacer()
-                if installed {
-                    UtilitySwitch(suite: suite, utility: app).controlSize(.small)
-                }
-            }
-            .padding(.horizontal, 22).frame(height: 61)
-            Divider()
             if let error = suite.errors[app] {
                 ZenHint(error).padding(.horizontal, 22).padding(.top, 10)
             }
@@ -173,7 +163,7 @@ struct AppSettings: View {
             view
         } else {
             // Keep System accessible without loading a disabled plugin or retaining its session.
-            ZenSettings(tabs: inactiveTabs, services: suite.host.services, height: 566) { _ in
+            ZenSettings(tabs: inactiveTabs, services: suite.host.services, height: 628) { _ in
                 inactive
             } footer: { EmptyView() }
             .zenEmbeddedSettings()
@@ -195,19 +185,23 @@ struct AppSettings: View {
     }
 
     private var inactive: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 12) {
             UtilityIcon(utility: app).frame(width: 76, height: 76).accessibilityHidden(true)
-            Text(installed ? app.displayName + " is off" : app.displayName).font(.title3.bold())
-            Text(suite.requirement(for: app) ?? (installed ? "Turn it on to use your saved settings." : app.summary))
-                .foregroundStyle(.secondary).multilineTextAlignment(.center)
             if !installed {
-                if suite.busy.contains(app) {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Button("Download & Enable") { suite.retry(app) }
-                        .buttonStyle(.borderedProminent).disabled(!suite.canEnable(app))
-                        .padding(.top, 6)
+                Text(app.displayName).font(.title3.bold())
+            }
+            if let message = suite.requirement(for: app) ?? (installed ? nil : app.summary) {
+                Text(message).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            }
+            if suite.stopping.contains(app) || suite.busy.contains(app) {
+                ProgressView().controlSize(.small)
+            } else {
+                Button(installed ? "Enable " + app.displayName : "Download & Enable") {
+                    suite.retry(app)
                 }
+                .buttonStyle(.borderedProminent)
+                .disabled(!suite.canEnable(app))
+                .accessibilityIdentifier("enable." + app.rawValue)
             }
         }
         .padding(.horizontal, 40)
@@ -224,22 +218,6 @@ private struct AppSystemSettings: View {
     var body: some View {
         VStack(spacing: 0) {
             Form {
-                Section("General") {
-                    Toggle(isOn: Binding(
-                        get: { suite.menuIconEnabled(app) },
-                        set: { suite.setMenuIcon($0, for: app) }
-                    )) {
-                        Label("Show in Menu Bar", systemImage: "menubar.rectangle")
-                    }
-                    .disabled(!suite.canChangeIcon(app))
-                    .accessibilityIdentifier("menuIcon." + app.rawValue)
-                    if app == .bar && suite.legacyBarIcon {
-                        ZenHint("Update BarZen to hide its icon.")
-                    }
-                    if suite.needsAccess(app) {
-                        ZenHint(suite.appDescription(app) + ". Allow Accessibility in Zen Suite settings.")
-                    }
-                }
                 Section("Updates") {
                     versionRow
                     Toggle(isOn: Binding(

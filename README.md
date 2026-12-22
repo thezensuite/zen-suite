@@ -14,7 +14,7 @@ The app loads each utility in the same process using [ZenKit](https://github.com
 1. Select **Zen Suite** at the top of the sidebar to browse every available app. A cloud marks apps that will download on first use.
 2. Quit the corresponding standalone app, then turn on the switch to download, verify and start the plugin. Turning it off stops the plugin and keeps its preferences and data.
 3. Select **Show Icon** for an enabled app to show its shortcut. The preview reflects your selections. Click an app icon in the preview to hide it again. macOS controls the actual icon order and positioning.
-4. Use the gear or the sidebar to open an app’s settings. Use the top-right switch to turn it on or off without leaving the page. **System** remains available when the app is off. Choose **System → Show in Menu Bar** to change the shortcut while the app is on. **System → Remove App…** deletes its downloaded module and shortcut. Its settings and data stay on this Mac.
+4. Use the gear or the sidebar to open an app’s settings. Turn apps on or off from the Zen Suite overview or menu bar panel. When an app is off, its feature tabs offer an **Enable** button and **System** remains available. **System → Remove App…** deletes its downloaded module and shortcut. Its settings and data stay on this Mac.
 5. Click the Zen Suite menu bar icon for your installed apps. Choose **Manage Apps…** to see the full catalog.
 
 Zen Suite loads the [Plugin Registry](https://thezensuite.com/api/plugins) and downloads plugins directly from their GitHub releases. BarZen supports macOS 15 or 26. On other versions its switch shows a requirement before installation. Existing installs remain manageable.
@@ -25,7 +25,7 @@ If you used AltTabZen or CmdVZen inside Zen Suite, look for SwitchZen or Clipboa
 
 Select an added app in the sidebar to configure it. Right-click the Zen Suite icon for quick actions, Settings and Quit.
 
-Use **… → Show in Menu Bar** in an app’s settings or **Show Icon** on the main page to change its shortcut. Zen Suite tightens icon spacing near the camera housing when needed.
+Use **Show Icon** on the Zen Suite overview to change an app’s shortcut. Zen Suite tightens icon spacing near the camera housing when needed.
 
 Use **General** below the app list to show or hide the Zen Suite icon. Click the Zen Suite logo in the menu bar preview to scroll to this section.
 BarZen opens from the Zen Suite panel even with its extra icon off. Select **Show Icon** next to BarZen for direct access. Older BarZen plugins keep their recovery button until updated and restarted.

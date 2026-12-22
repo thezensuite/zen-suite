@@ -676,10 +676,23 @@ final class SuiteTests: XCTestCase {
             return data
         }
 
+        // Compare the update controls themselves. Most of the page is empty space.
+        func topControls(_ data: Data) throws -> Data {
+            let image = try XCTUnwrap(NSBitmapImageRep(data: data)?.cgImage)
+            let crop = try XCTUnwrap(image.cropping(to: CGRect(x: 0, y: 0, width: image.width, height: 340)))
+            return try XCTUnwrap(NSBitmapImageRep(cgImage: crop).representation(using: .png, properties: [:]))
+        }
         for dark in [false, true] {
             let primary = try render("feature", .primary, dark: dark)
             let system = try render("system", .system, dark: dark)
-            XCTAssertThrowsError(try ZenSnapshot.compare(primary, to: system))
+            let featureControls = try topControls(primary)
+            let updateControls = try topControls(system)
+            XCTAssertThrowsError(try ZenSnapshot.compare(featureControls, to: updateControls))
+            suite.setMenuIcon(true, for: app)
+            XCTAssertTrue(suite.menuIconEnabled(app))
+            let changed = try render("system-icon-on", .system, dark: dark)
+            XCTAssertEqual(system, changed, "Menu bar visibility belongs to the overview")
+            suite.setMenuIcon(false, for: app)
         }
         await suite.checkUpdates(manual: true, only: app)
         XCTAssertEqual(Set(suite.candidates.keys), [app])
@@ -693,8 +706,15 @@ final class SuiteTests: XCTestCase {
         await suite.disable(app)
         let stopped = suite.active
         XCTAssertFalse(stopped.contains(app))
-        for dark in [false, true] { _ = try render("off", .system, dark: dark) }
+        for dark in [false, true] {
+            let off = try render("off", .primary, dark: dark)
+            let updates = try render("off-system", .system, dark: dark)
+            XCTAssertNotEqual(off, updates)
+        }
         XCTAssertEqual(suite.active, stopped)
+        XCTAssertEqual(suite.destination, .app(app))
+        suite.retry(app)
+        XCTAssertTrue(suite.active.contains(app))
         XCTAssertEqual(suite.destination, .app(app))
         await suite.shutdown()
     }
@@ -764,7 +784,17 @@ final class SuiteTests: XCTestCase {
         let record = ProcessInfo.processInfo.environment["ZEN_RECORD_SNAPSHOTS"] == "1"
 
         @MainActor func verify<V: View>(_ view: V, _ name: String) throws {
-            try ZenSnapshot.verify(view, name: name, directory: dir, record: record)
+            do {
+                try ZenSnapshot.verify(view, name: name, directory: dir, record: record)
+            } catch {
+                // A light mismatch stops verification before the dark render. Keep
+                // both for CI review without updating the reference or masking failure.
+                if let path = ProcessInfo.processInfo.environment["ZEN_SNAPSHOT_OUTPUT"], !path.isEmpty {
+                    let file = URL(fileURLWithPath: path).appendingPathComponent(name + "-dark.png")
+                    try? ZenSnapshot.render(view, dark: true).write(to: file, options: .atomic)
+                }
+                throw error
+            }
         }
         suite.enable(.switcher)
         suite.setMenuIcon(true, for: .switcher)

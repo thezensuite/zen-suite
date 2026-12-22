@@ -6,7 +6,7 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [.library(name: "ZenSuiteModule", targets: ["ZenSuiteModule"])],
     dependencies: [
-        .package(url: "https://github.com/thezensuite/zen-kit.git", revision: "cb1e3490914f5174939da0c586ea0eb300760db6"),
+        .package(url: "https://github.com/thezensuite/zen-kit.git", revision: "1666a1c50b35fabacd91a7dcedcf944971f43e83"),
     ],
     targets: [
         .target(name: "ZenSuiteModule", dependencies: [
