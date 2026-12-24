@@ -144,6 +144,7 @@ public final class SuiteApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.show(.app(app))
             }
             suite = Suite(host: host, defaults: .standard, store: try PluginStore.live())
+            suite.usage = Usage.live(for: suite)
             suite.openSettings = { [weak self] app in self?.show(.app(app)) }
             suite.refreshIcons = { [weak self] in self?.reconcileIcons() }
             suite.relaunch = { try Self.relaunch() }

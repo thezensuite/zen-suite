@@ -52,6 +52,39 @@ Use **Open System Settings…** below the menu bar preview to allow window contr
 If access is denied, you can still use Settings and disable individual utilities.
 Zen Suite does not register a login item on first launch.
 
+### Usage counters
+
+The default build does not collect or send usage counters. Debug builds, previews and standalone apps cannot start delivery. A configured release candidate can count verified actions, first-use and reuse milestones for new profiles, manual activation outcomes and update failures. Plugins signal only the tool name and a completion flag inside the process. Automatic startup is excluded. No setup funnel or time-to-success events are emitted.
+
+The release build keeps milestone dates and daily tool flags locally and retries pending counts for up to 48 hours. Each increment has a fresh random retry key. Payloads exclude persistent identifiers, window titles, clipboard content, file paths and error text. No login is required.
+
+### Connect your own counter service
+
+Leave `ZEN_USAGE_ENDPOINT` unset to build without collection. To enable it, supply the full HTTPS URL to the packaging step. The release workflow reads the repository Actions secret of the same name. Forks do not inherit that setting. A custom endpoint does not require any changes to the plugins. Use a hostname and a simple path without credentials, query parameters or fragments.
+
+```sh
+ZEN_USAGE_ENDPOINT=https://metrics.example.org/v1/count ./build.sh
+```
+
+The URL is embedded in the executable and visible to anyone using the app. Never include a secret in it. Changing the URL starts a separate local queue and milestone history. The original queue is never sent to the new service.
+
+Accept HTTPS POST requests with `Content-Type: application/json`. The following is a sample increment.
+
+```json
+{"v":1,"metric":"tool_active","cohort_day":"2026-12-01","dimension":"SwitchZen","delta":1,"retry_key":"da92acb2-11a2-4a82-b313-27315de27211"}
+```
+
+Validate the schema, rate-limit requests and deduplicate the random UUID per increment atomically for at least 48 hours. Acknowledge new and duplicate counts with HTTP 204. The client retries transport failures, 408, 429 and 5xx. It rejects redirects and discards other status codes.
+
+| Metric | Dimension | UTC day |
+| --- | --- | --- |
+| `active`, `update_failed` | Omitted | Event day |
+| `os_active` | 14, 15, 26 or other as a string | Event day |
+| `tool_active` | SwitchZen, BarZen, ClipboardZen, LayoutZen or ShelfZen | Event day |
+| `manual_attempt`, `manual_failure` | current or other | Event day |
+| `error` | permission_denied or start_timeout | Event day |
+| `first_action`, `multi_d0_6`, `returned_d7_13` | Omitted | First successful action day |
+
 ## Build a local preview
 
 Use a Mac with macOS 14 or later and a Swift 5.10 or newer toolchain.

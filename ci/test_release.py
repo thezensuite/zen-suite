@@ -1,4 +1,5 @@
 import json
+import importlib.util
 from pathlib import Path
 import tempfile
 import unittest
@@ -18,6 +19,25 @@ class ReleaseTests(unittest.TestCase):
                 patch.dict(r.os.environ, GITHUB_OUTPUT=str(self.tmp / "output")):
             r.plan()
             return json.loads(plan.read_text())
+
+    def test_usage_destination_is_optional_and_scoped(self):
+        spec = importlib.util.spec_from_file_location("builder", r.ROOT / "Tools/Plugins/build.py")
+        builder = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(builder)
+        endpoint = "https://metrics.example.org/v1/count"
+        env = {"ZEN_USAGE_ENDPOINT": endpoint}
+        self.assertIsNone(builder.usage_source(self.tmp, {}))
+        self.assertIsNone(builder.usage_source(self.tmp, {"ZEN_USAGE": "1"}))
+        self.assertIsNone(builder.usage_source(self.tmp, dict(env, ZEN_PLUGIN_SOURCE="preview")))
+        for invalid in ["http://example.org/count", "https://user@example.org/count",
+                        endpoint + "?token=x", endpoint + "#fragment", endpoint + '"',
+                        "https://example.org:99999/count", endpoint + chr(10)]:
+            with self.assertRaises(ValueError):
+                builder.usage_source(self.tmp, {"ZEN_USAGE_ENDPOINT": invalid})
+        first = builder.usage_source(self.tmp, env).read_text()
+        self.assertIn(endpoint, first)
+        second = builder.usage_source(self.tmp, {"ZEN_USAGE_ENDPOINT": endpoint + "/two"}).read_text()
+        self.assertNotEqual(first.split("filename = ")[1], second.split("filename = ")[1])
 
     def test_sdk_only_requires_explicit_scope(self):
         files = [{"filename": "Tools/Plugins/plugins.json"}]

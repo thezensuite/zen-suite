@@ -84,6 +84,8 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with: {persist-credentials: false}
       - name: Build the host with the pinned ZenKit runtime
+        env:
+          ZEN_USAGE_ENDPOINT: ${{ secrets.ZEN_USAGE_ENDPOINT }}
         run: |
           set -euo pipefail
           test "$(uname -m)" = arm64

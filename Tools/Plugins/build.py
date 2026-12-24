@@ -7,6 +7,7 @@ import plistlib
 import re
 import subprocess
 import sys
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
 PLUGINS = json.loads(Path(__file__).with_name("plugins.json").read_text())
@@ -21,6 +22,27 @@ def run(*args):
 def sign(path, *options):
     run("codesign", "--force", "--sign", "-", *options, path)
     run("codesign", "--verify", "--all-architectures", "--strict", path)
+
+
+def usage_source(stage, env):
+    endpoint = env.get("ZEN_USAGE_ENDPOINT", "")
+    if not endpoint or env.get("ZEN_PLUGIN_SOURCE"):
+        return None
+    # Only insert URL-safe ASCII into the generated Swift string.
+    if not re.fullmatch(r"https://[a-zA-Z0-9.-]+(?::[0-9]{1,5})?/[a-zA-Z0-9._~/-]+", endpoint):
+        raise ValueError("Expected an HTTPS count endpoint without credentials, query or fragment")
+    url = urlsplit(endpoint)
+    if not url.hostname or url.port == 0:
+        raise ValueError("Invalid count endpoint")
+    scope = hashlib.sha256(endpoint.encode()).hexdigest()
+    source = stage / "UsageDestination.swift"
+    source.write_text(
+        "enum UsageDestination {\n"
+        f'    static let endpoint = "{endpoint}"\n'
+        f'    static let filename = "counts-v1-{scope}.json"\n'
+        "}\n"
+    )
+    return source
 
 
 def swift_sources(directory):
@@ -116,7 +138,9 @@ import ZenUI
     def host(self):
         src = ROOT / "Sources"
         sources = [p for folder in ["App", "Features", "Plugins"] for p in swift_sources(src / folder)]
-        run("swiftc", *self.flags, *self.libs, "-O", "-D", "DYNAMIC_HOST", "-module-name", "ZenSuiteModule",
+        destination = usage_source(self.stage, os.environ)
+        usage = ["-D", "ZEN_USAGE", destination] if destination else []
+        run("swiftc", *self.flags, *self.libs, "-O", "-D", "DYNAMIC_HOST", *usage, "-module-name", "ZenSuiteModule",
             *sources, src / "Launcher/main.swift", "-Xlinker", "-rpath", "-Xlinker",
             "@executable_path/../Frameworks", "-o", self.stage / "ZenSuite")
 
