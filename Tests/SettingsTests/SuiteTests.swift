@@ -553,6 +553,18 @@ final class SuiteTests: XCTestCase {
         await prior.shutdown()
     }
 
+    @MainActor func testOnlySuccessfulUpdateHelperSignalsBeforeShutdown() throws {
+        let center = NotificationCenter()
+        let notice = Notification.Name("com.thezensuite.ZenSuite.willRestartForUpdate.v1")
+        let delivered = expectation(description: "Update restart signaled once")
+        delivered.assertForOverFulfill = true
+        let token = center.addObserver(forName: notice, object: nil, queue: nil) { _ in delivered.fulfill() }
+        defer { center.removeObserver(token) }
+        XCTAssertThrowsError(try SuiteApp.startUpdateHelper(center: center) { throw PluginError.restart })
+        try SuiteApp.startUpdateHelper(center: center) {}
+        wait(for: [delivered], timeout: 0)
+    }
+
     @MainActor func testCheckDownloadAndExplicitRestart() async throws {
         let (suite, _) = try updateFixture()
         var restarts = 0

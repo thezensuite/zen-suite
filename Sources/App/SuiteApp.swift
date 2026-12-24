@@ -68,8 +68,15 @@ public final class SuiteApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let helper = Process()
         helper.executableURL = executable
         helper.arguments = [relaunchFlag, String(getpid())]
-        try helper.run()
+        try startUpdateHelper { try helper.run() }
         NSApp.terminate(nil)
+    }
+
+    // A plugin update bypasses Sparkle. Notify running modules synchronously
+    // before termination, and only after the relaunch helper has started.
+    static func startUpdateHelper(center: NotificationCenter = .default, launch: () throws -> Void) throws {
+        try launch()
+        center.post(name: Notification.Name("com.thezensuite.ZenSuite.willRestartForUpdate.v1"), object: nil)
     }
 
     public static func run() {
