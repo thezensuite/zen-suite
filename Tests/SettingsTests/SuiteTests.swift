@@ -816,3 +816,78 @@ final class SuiteTests: XCTestCase {
         await fresh.shutdown()
     }
 }
+
+private actor UsageSink {
+    private(set) var values: [Increment] = []
+    func accept(_ value: Increment) -> Delivery {
+        values.append(value)
+        return .accepted
+    }
+}
+
+extension SuiteTests {
+    @MainActor func testUsageFollowsVerifiedActivePluginsWithoutSetup() async throws {
+        let suite = try fixture([Probe(), Probe(), Probe()], systemMajor: 15)
+        let center = NotificationCenter()
+        let sink = UsageSink()
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        XCTAssertNil(Usage.live(for: suite))
+        let usage = Usage(file: file, center: center) { await sink.accept($0) }
+        suite.usage = usage
+        usage.observe(suite)
+        func signal(_ name: String) {
+            let message: NSMutableDictionary = ["tool": name, "completed": true]
+            center.post(name: Usage.signal, object: message)
+        }
+        suite.start()
+        signal("SwitchZen")
+        suite.add(.switcher)
+        suite.add(.clipboard)
+        XCTAssertEqual(suite.active, [.switcher, .clipboard])
+        let probe: NSMutableDictionary = ["tool": "SwitchZen"]
+        center.post(name: Usage.signal, object: probe)
+        XCTAssertTrue(probe["enabled"] as? Bool == true)
+        await usage.flush()
+        let setupValues = await sink.values
+        XCTAssertEqual(setupValues.map(\.metric), ["manual_attempt", "manual_attempt"])
+        signal("Unknown")
+        signal("BarZen")
+        signal("SwitchZen")
+        signal("SwitchZen")
+        signal("ClipboardZen")
+        await usage.flush()
+        let values = await sink.values
+        XCTAssertEqual(values.filter { $0.metric == "tool_active" }.compactMap(\.dimension),
+                       ["SwitchZen", "ClipboardZen"])
+        for metric in ["active", "first_action", "multi_d0_6"] {
+            XCTAssertEqual(values.filter { $0.metric == metric }.count, 1, metric)
+        }
+        XCTAssertTrue(values.allSatisfy { !["onboarding_started", "tool_enabled", "setup_action", "fast_action"].contains($0.metric) })
+        await suite.shutdown()
+        signal("SwitchZen")
+        await usage.flush()
+        let afterStop = await sink.values
+        XCTAssertEqual(afterStop.count, values.count)
+    }
+
+    @MainActor func testUsageExcludesStartupRestoreAndExistingProfiles() async throws {
+        let suite = try fixture([Probe()], saved: ["myApps": [Utility.switcher.id], Utility.switcher.id: true])
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let sink = UsageSink()
+        let usage = Usage(file: file) { await sink.accept($0) }
+        suite.usage = usage
+        suite.start()
+        XCTAssertTrue(suite.active.contains(.switcher))
+        await usage.flush()
+        let initial = await sink.values
+        XCTAssertTrue(initial.isEmpty)
+        await suite.disable(.switcher)
+        suite.retry(.switcher)
+        await usage.flush()
+        let manual = await sink.values
+        XCTAssertEqual(manual.map(\.metric), ["manual_attempt"])
+        await suite.shutdown()
+    }
+}

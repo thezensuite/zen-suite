@@ -10,6 +10,7 @@ enum Destination: Equatable {
 final class Suite: ObservableObject {
     static func modules() -> [any ZenModule] { Utility.allCases.map(PluginSlot.init) }
 
+    var usage: Usage?
     let host: ZenModuleHost
     @Published private(set) var available = Utility.allCases
     private var registry: PluginRegistry?
@@ -308,15 +309,27 @@ final class Suite: ObservableObject {
         return receipt.current != nil || receipt.pending != nil
     }
 
+    private func recordActivation(_ app: Utility, failure: Failure = .unclassified) {
+        guard let usage, !closing, !Task.isCancelled else { return }
+        // Without a verified matching catalog entry the release is unknown.
+        let current = registry?.entry(app)?.version
+        let release: Release = current != nil && current == slot(app)?.version ? .current : .other
+        usage.record(.activation(release, active.contains(app) ? nil : failure))
+    }
+
     func add(_ utility: Utility) {
-        guard !utility.retired, requirement(for: utility) == nil else { return }
-        if store == nil { register(utility); return }
-        guard !closing, !added.contains(utility), busy.insert(utility).inserted else { return }
+        guard !utility.retired, requirement(for: utility) == nil, !added.contains(utility), canEnable(utility) else { return }
+        if store == nil {
+            register(utility)
+            recordActivation(utility)
+            return
+        }
+        busy.insert(utility)
         errors[utility] = nil
         Task { await install(utility) }
     }
 
-    private func install(_ app: Utility) async {
+    private func install(_ app: Utility, manual: Bool = true) async {
         defer { busy.remove(app) }
         guard let store else { return }
         do {
@@ -332,16 +345,24 @@ final class Suite: ObservableObject {
             guard !closing else { return }
             try store.install(data, release: entry, for: app)
             if added.contains(app) { enable(app) } else { register(app) }
+            if manual { recordActivation(app) }
         } catch {
+            if manual {
+                recordActivation(app, failure: (error as? URLError)?.code == .timedOut ? .timeout : .unclassified)
+            }
             errors[app] = ((error as? PluginError) ?? .failed).localizedDescription
         }
     }
 
-    func retry(_ app: Utility) {
+    func retry(_ app: Utility, manual: Bool = true) {
+        guard canEnable(app), !active.contains(app) else { return }
         if !added.contains(app) { add(app) }
         else if store != nil && (!hasInstalledVersion(app) || (slot(app)?.loaded == nil && errors[app] != nil)) {
-            if busy.insert(app).inserted { Task { await install(app) } }
-        } else { enable(app) }
+            if busy.insert(app).inserted { Task { await install(app, manual: manual) } }
+        } else {
+            enable(app)
+            if manual { recordActivation(app) }
+        }
     }
 
     // A library that was mapped and then switched off is still in this process.
@@ -381,6 +402,7 @@ final class Suite: ObservableObject {
         refreshReady(store)
         failedDownloads.formIntersection(candidates.keys)
         if failed {
+            if !myApps.isEmpty { usage?.record(.updateFailed) }
             updateMessage = selected.map { "Couldn’t check \($0.displayName). Try again later." }
                 ?? "Couldn’t check all apps. Try again later."
         }
@@ -420,7 +442,10 @@ final class Suite: ObservableObject {
                 try store.install(data, release: entry, for: app)
                 candidates[app] = nil
                 failedDownloads.remove(app)
-            } catch { failedDownloads.insert(app) }
+            } catch {
+                if !closing && !Task.isCancelled { usage?.record(.updateFailed) }
+                failedDownloads.insert(app)
+            }
         }
         refreshReady(store)
     }
@@ -464,9 +489,12 @@ final class Suite: ObservableObject {
     }
 
     func start() {
+        if !defaults.bool(forKey: "didWelcome") && defaults.object(forKey: "myApps") == nil && added.isEmpty {
+            usage?.record(.firstLaunch)
+        }
         host.startServices()
         for utility in myApps where defaults.bool(forKey: utility.id) {
-            if store != nil && !hasInstalledVersion(utility) { retry(utility) }
+            if store != nil && !hasInstalledVersion(utility) { retry(utility, manual: false) }
             else { enable(utility) }
         }
         if store != nil, schedule == nil {
@@ -527,6 +555,7 @@ final class Suite: ObservableObject {
 
     func shutdown() async {
         closing = true
+        usage = nil
         destination = .suite
         schedule?.cancel()
         refreshing?.cancel()
