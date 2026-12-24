@@ -54,6 +54,8 @@ Zen Suite does not register a login item on first launch.
 
 ### Usage counters
 
+The separate ZenProductEvents integration is off by default. With the signed host configuration enabled, Suite owns launches, manual tool selection and activation, disablement and update failures. Each tool owns its own actions. The host skips the legacy observer in this mode, including when configuration is invalid. No shared identifier is attached to legacy counts. See the pinned ZenKit PRODUCT_EVENTS.md for prerequisites.
+
 The default build does not collect or send usage counters. Debug builds, previews and standalone apps cannot start delivery. A configured release candidate can count verified actions, first-use and reuse milestones for new profiles, manual activation outcomes and update failures. Plugins signal only the tool name and a completion flag inside the process. Automatic startup is excluded. No setup funnel or time-to-success events are emitted.
 
 The release build keeps milestone dates and daily tool flags locally and retries pending counts for up to 48 hours. Each increment has a fresh random retry key. Payloads exclude persistent identifiers, window titles, clipboard content, file paths and error text. No login is required.

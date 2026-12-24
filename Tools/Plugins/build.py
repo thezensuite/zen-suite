@@ -76,13 +76,23 @@ class Build:
                 *swift_sources(CHECKOUTS / "zen-kit/Sources" / name), "-o", lib)
             self.libs.append("-l" + name)
 
+        # Statically link event producers. Older hosts have no analytics dylib.
+        events = self.stage / "ZenProductEvents.o"
+        run("swiftc", *self.target, "-O", "-parse-as-library", "-whole-module-optimization",
+            "-emit-object", "-module-name", "ZenProductEvents", "-emit-module",
+            "-emit-module-path", self.mod / "ZenProductEvents.swiftmodule",
+            *swift_sources(CHECKOUTS / "zen-kit/Sources/ZenProductEvents"), "-o", events)
+        self.libs.append(events)
+
     def plugin(self, name, checkout, version):
         spec = PLUGINS[name]
         if not re.fullmatch(r"(?:0|[1-9][0-9]{0,5})(?:\.(?:0|[1-9][0-9]{0,5})){2}", version):
             raise ValueError("Invalid plugin version")
-        # Keep reviewed API 1 consumers compatible with the host-only settings change.
+        # Older API 1 plug-ins still use the existing shared runtime.
         pins = {PINS["zen-kit"]}
-        if PINS["zen-kit"] == "1666a1c50b35fabacd91a7dcedcf944971f43e83":
+        if PINS["zen-kit"] == "8a6a9ab3c3611e989d92949f479e41ad4513beb4":
+            pins.add("4eb95e10f4e1dd7498ae991f3deb5f611bd3ff14")
+            pins.add("1666a1c50b35fabacd91a7dcedcf944971f43e83")
             pins.add("cb1e3490914f5174939da0c586ea0eb300760db6")
             pins.add("73570d4e04088d7bbfec53b340a60b8d7061d52c")
             pins.add("ecd4b0d5fe8db76eda55b4eb88c61ca8e301ee9b")
