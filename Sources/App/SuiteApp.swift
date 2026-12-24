@@ -3,6 +3,7 @@ import SwiftUI
 import ZenModule
 import ZenUI
 import ZenSystem
+import ZenProductEvents
 
 // Removing a status item can clear AppKit's preferred position. A newly
 // inserted item with no position can land behind BarZen's folded divider.
@@ -151,7 +152,13 @@ public final class SuiteApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.show(.app(app))
             }
             suite = Suite(host: host, defaults: .standard, store: try PluginStore.live())
-            suite.usage = Usage.live(for: suite)
+            if Bundle.main.object(forInfoDictionaryKey: "ZenProductEventsEnabled") as? Bool == true {
+                if suite.store?.source.localHash == nil, !host.services.isPreview {
+                    suite.productEvents = ZenAnalytics.configured(.ZenSuite)
+                }
+            } else {
+                suite.usage = Usage.live(for: suite)
+            }
             suite.openSettings = { [weak self] app in self?.show(.app(app)) }
             suite.refreshIcons = { [weak self] in self?.reconcileIcons() }
             suite.relaunch = { try Self.relaunch() }

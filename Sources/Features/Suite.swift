@@ -1,6 +1,7 @@
 import SwiftUI
 import ZenModule
 import ZenSystem
+import ZenProductEvents
 
 enum Destination: Equatable {
     case suite, app(Utility)
@@ -11,6 +12,12 @@ final class Suite: ObservableObject {
     static func modules() -> [any ZenModule] { Utility.allCases.map(PluginSlot.init) }
 
     var usage: Usage?
+    var productEvents: ZenAnalytics?
+
+    private func manage(_ event: ZenAnalytics.Management, _ app: Utility) {
+        guard let product = ZenAnalytics.Product(rawValue: app.rawValue) else { return }
+        productEvents?.manage(event, tool: product)
+    }
     let host: ZenModuleHost
     @Published private(set) var available = Utility.allCases
     private var registry: PluginRegistry?
@@ -310,7 +317,9 @@ final class Suite: ObservableObject {
     }
 
     private func recordActivation(_ app: Utility, failure: Failure = .unclassified) {
-        guard let usage, !closing, !Task.isCancelled else { return }
+        guard !closing, !Task.isCancelled else { return }
+        manage(active.contains(app) ? .enabled : .failed, app)
+        guard let usage else { return }
         // Without a verified matching catalog entry the release is unknown.
         let current = registry?.entry(app)?.version
         let release: Release = current != nil && current == slot(app)?.version ? .current : .other
@@ -319,6 +328,7 @@ final class Suite: ObservableObject {
 
     func add(_ utility: Utility) {
         guard !utility.retired, requirement(for: utility) == nil, !added.contains(utility), canEnable(utility) else { return }
+        manage(.selected, utility)
         if store == nil {
             register(utility)
             recordActivation(utility)
@@ -402,7 +412,7 @@ final class Suite: ObservableObject {
         refreshReady(store)
         failedDownloads.formIntersection(candidates.keys)
         if failed {
-            if !myApps.isEmpty { usage?.record(.updateFailed) }
+            if !myApps.isEmpty { productEvents?.updateFailed(); usage?.record(.updateFailed) }
             updateMessage = selected.map { "Couldn’t check \($0.displayName). Try again later." }
                 ?? "Couldn’t check all apps. Try again later."
         }
@@ -443,7 +453,7 @@ final class Suite: ObservableObject {
                 candidates[app] = nil
                 failedDownloads.remove(app)
             } catch {
-                if !closing && !Task.isCancelled { usage?.record(.updateFailed) }
+                if !closing && !Task.isCancelled { productEvents?.updateFailed(); usage?.record(.updateFailed) }
                 failedDownloads.insert(app)
             }
         }
@@ -489,6 +499,7 @@ final class Suite: ObservableObject {
     }
 
     func start() {
+        productEvents?.launched()
         if !defaults.bool(forKey: "didWelcome") && defaults.object(forKey: "myApps") == nil && added.isEmpty {
             usage?.record(.firstLaunch)
         }
@@ -539,6 +550,7 @@ final class Suite: ObservableObject {
         do {
             try await owner(utility).disable(moduleID(utility))
             active.remove(utility)
+            manage(.disabled, utility)
             errors[utility] = nil
             refreshIcons?()
         } catch {
@@ -555,6 +567,7 @@ final class Suite: ObservableObject {
 
     func shutdown() async {
         closing = true
+        productEvents = nil
         usage = nil
         destination = .suite
         schedule?.cancel()
